@@ -12,12 +12,8 @@ import java.net.http.HttpResponse
 import java.time.Duration
 
 @Serializable
-private data class GitHubRelease(
-    val tag_name: String,
-    val name: String = "",
-    val html_url: String,
-    val draft: Boolean = false,
-    val prerelease: Boolean = false,
+private data class GitLabTag(
+    val name: String,
 )
 
 data class WindowsUpdate(
@@ -28,7 +24,7 @@ data class WindowsUpdate(
 
 object UpdateChecker {
     const val currentVersion = "1.4.0"
-    private const val releasesUrl = "https://api.github.com/repos/ltseverydayyou/blockads-android/releases?per_page=20"
+    private const val releasesUrl = "https://gitlab.com/api/v4/projects/87649496/repository/tags?per_page=100"
     private val json = Json { ignoreUnknownKeys = true }
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 
@@ -36,22 +32,25 @@ object UpdateChecker {
         runCatching {
             val request = HttpRequest.newBuilder(URI(releasesUrl))
                 .timeout(Duration.ofSeconds(10))
-                .header("Accept", "application/vnd.github+json")
+                .header("Accept", "application/json")
                 .header("User-Agent", "BlockAds-Windows/$currentVersion")
                 .GET()
                 .build()
             val response = http.send(request, HttpResponse.BodyHandlers.ofString())
             if (response.statusCode() !in 200..299) return@runCatching null
-            json.decodeFromString<List<GitHubRelease>>(response.body())
+            json.decodeFromString<List<GitLabTag>>(response.body())
                 .asSequence()
-                .filter { !it.draft && !it.prerelease }
-                .mapNotNull { release ->
-                    parseWindowsVersion(release.tag_name)?.let { version -> version to release }
+                .mapNotNull { tag ->
+                    parseWindowsVersion(tag.name)?.let { version -> version to tag }
                 }
                 .filter { (version, _) -> compareVersions(version, currentVersion) > 0 }
                 .maxWithOrNull { a, b -> compareVersions(a.first, b.first) }
-                ?.let { (version, release) ->
-                    WindowsUpdate(version, release.name.ifBlank { "BlockAds for Windows v$version" }, release.html_url)
+                ?.let { (version, tag) ->
+                    WindowsUpdate(
+                        version,
+                        "BlockAds for Windows v$version",
+                        "https://gitlab.com/ltseverydayyou/blockads-android/-/tags/${tag.name}",
+                    )
                 }
         }.getOrNull()
     }
