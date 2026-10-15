@@ -38,7 +38,7 @@ func (m *Manager) Status() Status {
 	if checkSSID {
 		ssid = currentSSID()
 	}
-	return Status{Starting: starting, Error: startError, Running: running, PausedTrusted: paused, Stats: m.stats(), FilterCount: filterCount, RuleCount: ruleCount, CurrentSSID: ssid, Admin: isAdmin(), Version: "1.4.0"}
+	return Status{Starting: starting, Error: startError, Running: running, PausedTrusted: paused, Stats: m.stats(), FilterCount: filterCount, RuleCount: ruleCount, CurrentSSID: ssid, Admin: isAdmin(), Version: "1.4.1"}
 }
 
 func (m *Manager) Filters() []FilterList {

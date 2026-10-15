@@ -1,12 +1,12 @@
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 
 $repo = Split-Path -Parent $PSScriptRoot
 $core = Join-Path $PSScriptRoot "core"
 $desktop = Join-Path $PSScriptRoot "desktop"
 $backendResource = Join-Path $desktop "src\main\resources\backend"
 $dist = Join-Path $PSScriptRoot "dist"
-$go = "C:\Program Files\Go\bin\go.exe"
-if (-not (Test-Path $go)) { $go = "go" }
+$go = (Get-Command go.exe -ErrorAction Stop).Source
 $gradle = Join-Path $repo "gradlew.bat"
 
 New-Item -ItemType Directory -Force $backendResource | Out-Null
@@ -22,17 +22,17 @@ if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
 Pop-Location
 
-& $gradle -p $desktop clean createDistributable packageExe
+& $gradle --no-daemon -p $desktop clean test createDistributable packageExe
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $installer = Get-ChildItem (Join-Path $desktop "build\compose\binaries\main\exe") -Filter "*.exe" | Select-Object -First 1
 if (-not $installer) { throw "Compose installer was not produced" }
-$setupOut = Join-Path $dist "BlockAds-Windows-Setup-v1.4.0.exe"
+$setupOut = Join-Path $dist "BlockAds-Windows-Setup-v1.4.1.exe"
 Copy-Item $installer.FullName $setupOut -Force
 
 $appDir = Join-Path $desktop "build\compose\binaries\main\app\BlockAds"
 if (-not (Test-Path $appDir)) { throw "Compose portable app image was not produced" }
-$portableOut = Join-Path $dist "BlockAds-Windows-Portable-v1.4.0.zip"
+$portableOut = Join-Path $dist "BlockAds-Windows-Portable-v1.4.1.zip"
 Compress-Archive -Path (Join-Path $appDir "*") -DestinationPath $portableOut -CompressionLevel Optimal -Force
 
 Write-Host "Built:"

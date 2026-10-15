@@ -40,3 +40,9 @@ Settings, selected filters, custom rules, DNS logs, and compiled filter caches a
 
 Before upgrading from v1.3.1 or older, back up `%LOCALAPPDATA%\BlockAds`,
 or run the new portable app once to migrate saved data before running the installer.
+
+## GitLab releases
+
+Run a GitLab pipeline on `main` to test the backend and desktop updater, build the Windows installer and portable ZIP, and publish `windows-v1.4.1`. GitLab's Windows runner installs JDK 21, Go 1.23.5, and WiX. The publish job uses its temporary CI token and stores both downloads with SHA-256 and size metadata in the GitLab package registry. No private signing key is required.
+
+The desktop updater checks published GitLab releases that contain a matching Windows installer, and ignores source-only tags, upcoming releases, and prereleases.

@@ -2,7 +2,6 @@ package app.pwhs.blockads.desktop
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.awt.Desktop
 import java.net.URI
@@ -11,11 +10,6 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 
-@Serializable
-private data class GitLabTag(
-    val name: String,
-)
-
 data class WindowsUpdate(
     val version: String,
     val name: String,
@@ -23,8 +17,8 @@ data class WindowsUpdate(
 )
 
 object UpdateChecker {
-    const val currentVersion = "1.4.0"
-    private const val releasesUrl = "https://gitlab.com/api/v4/projects/87649496/repository/tags?per_page=100"
+    const val currentVersion = "1.4.1"
+    private const val releasesUrl = "https://gitlab.com/api/v4/projects/87649496/releases?per_page=100"
     private val json = Json { ignoreUnknownKeys = true }
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 
@@ -38,20 +32,7 @@ object UpdateChecker {
                 .build()
             val response = http.send(request, HttpResponse.BodyHandlers.ofString())
             if (response.statusCode() !in 200..299) return@runCatching null
-            json.decodeFromString<List<GitLabTag>>(response.body())
-                .asSequence()
-                .mapNotNull { tag ->
-                    parseWindowsVersion(tag.name)?.let { version -> version to tag }
-                }
-                .filter { (version, _) -> compareVersions(version, currentVersion) > 0 }
-                .maxWithOrNull { a, b -> compareVersions(a.first, b.first) }
-                ?.let { (version, tag) ->
-                    WindowsUpdate(
-                        version,
-                        "BlockAds for Windows v$version",
-                        "https://gitlab.com/ltseverydayyou/blockads-android/-/tags/${tag.name}",
-                    )
-                }
+            findUpdate(json.decodeFromString<List<WindowsRelease>>(response.body()))
         }.getOrNull()
     }
 
@@ -59,6 +40,23 @@ object UpdateChecker {
         if (!Desktop.isDesktopSupported()) return
         runCatching { Desktop.getDesktop().browse(URI(update.url)) }
     }
+
+    internal fun findUpdate(releases: List<WindowsRelease>): WindowsUpdate? = releases
+        .asSequence()
+        .filterNot { it.upcoming_release }
+        .mapNotNull { release ->
+            parseWindowsVersion(release.tag_name)?.let { version -> version to release }
+        }
+        .filter { (version, release) ->
+            compareVersions(version, currentVersion) > 0 && release.assets.links.any {
+                it.name == "BlockAds-Windows-Setup-v$version.exe"
+            }
+        }
+        .maxWithOrNull { a, b -> compareVersions(a.first, b.first) }
+        ?.let { (version, release) ->
+            WindowsUpdate(version, "BlockAds for Windows v$version",
+                "https://gitlab.com/ltseverydayyou/blockads-android/-/releases/${release.tag_name}")
+        }
 
     internal fun parseWindowsVersion(tag: String): String? {
         val value = tag.trim().lowercase()

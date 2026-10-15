@@ -1,0 +1,42 @@
+stages: [build, publish]
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "web" || $CI_COMMIT_TAG =~ /^windows-v/'
+
+variables:
+  RELEASE_TAG: windows-v1.4.1
+  RELEASE_TITLE: BlockAds for Windows v1.4.1
+  RELEASE_PACKAGE: blockads-windows
+  RELEASE_NOTES: >-
+    Windows v1.4.1 moves installer, portable downloads, and update checks to GitLab.
+    Includes the Windows v1.4 filtering, DNS health checks, reconnect handling, and saved-data migration.
+    Back up %LOCALAPPDATA%/BlockAds before upgrading from v1.3.1 or older,
+    or run the portable app once to migrate saved data. SHA-256 checksums accompany both downloads.
+
+build-windows:
+  stage: build
+  tags: [saas-windows-medium-amd64]
+  timeout: 1h
+  variables:
+    GCM_INTERACTIVE: Never
+  hooks:
+    pre_get_sources_script:
+      - '[IO.File]::AppendAllText((Join-Path $env:USERPROFILE ".gitconfig"), "`n[credential]`nhelper =`n[core]`nlongpaths = true`n")'
+  script:
+    - powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-gitlab.ps1
+  artifacts:
+    paths:
+      - windows/dist/BlockAds-Windows-Setup-v1.4.1.exe
+      - windows/dist/BlockAds-Windows-Portable-v1.4.1.zip
+    expire_in: 7 days
+
+publish-windows:
+  stage: publish
+  image: node:24-bookworm
+  tags: [saas-linux-small-amd64]
+  needs: [build-windows]
+  resource_group: windows-releases
+  script:
+    - node --test tests/gitlab-release.test.mjs
+    - node scripts/publish-gitlab-release.mjs windows/dist/*.exe windows/dist/*.zip

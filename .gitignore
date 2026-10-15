@@ -47,3 +47,6 @@ adguard
 .claude/
 .playwright-mcp/
 .vscode/
+windows/dist/
+windows/desktop/build/
+windows/desktop/src/main/resources/backend/BlockAdsCore.exe
