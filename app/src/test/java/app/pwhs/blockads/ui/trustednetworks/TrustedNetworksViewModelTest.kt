@@ -1,7 +1,7 @@
 package app.pwhs.blockads.ui.trustednetworks
 
 import android.app.Application
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.pwhs.blockads.data.datastore.prefs.newFilePreferencesStore
 import androidx.lifecycle.viewModelScope
 import app.pwhs.blockads.data.datastore.AppPreferences
 import app.pwhs.blockads.data.datastore.prefs.VpnSecurityPreferences
@@ -41,7 +41,7 @@ class TrustedNetworksViewModelTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         security = VpnSecurityPreferences(
-            PreferenceDataStoreFactory.create { File(tempFolder.newFolder(), "sec.preferences_pb") }
+            newFilePreferencesStore(File(tempFolder.newFolder(), "sec.preferences_pb"))
         )
         appPrefs = mockk(relaxed = true) {
             every { trustedSsids } returns security.trustedSsids

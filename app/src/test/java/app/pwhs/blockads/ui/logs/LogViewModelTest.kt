@@ -1,6 +1,7 @@
 package app.pwhs.blockads.ui.logs
 
 import android.app.Application
+import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
@@ -25,6 +26,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -35,6 +38,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.After
 import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
@@ -92,6 +96,17 @@ class LogViewModelTest {
         val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
         (cache.get(null) as MutableMap<*, *>).clear()
         File(app.cacheDir, "logs").deleteRecursively()
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            mockkStatic(FileProvider::class)
+            every { FileProvider.getUriForFile(any(), any(), any()) } answers {
+                Uri.Builder().scheme("content").authority(secondArg<String>()).appendPath("logs").appendPath(thirdArg<File>().name).build()
+            }
+        }
+    }
+
+    @After
+    fun resetFileProviderAdapter() {
+        if (System.getProperty("os.name").startsWith("Windows")) unmockkStatic(FileProvider::class)
     }
 
     private fun entry(
