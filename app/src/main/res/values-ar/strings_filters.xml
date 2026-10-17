@@ -61,8 +61,6 @@
     <string name="firewall_block_wifi">حظر Wi-Fi</string>
     <string name="firewall_configure">تكوين القاعدة</string>
     <string name="firewall_count">تم حظر %d تطبيق</string>
-    <string name="firewall_enable">تمكين جدار الحماية</string>
-    <string name="firewall_enable_desc">حظر الوصول إلى الإنترنت للتطبيقات المحددة عبر DNS</string>
     <string name="firewall_network_all">الكل</string>
     <string name="firewall_network_mobile">الجوال</string>
     <string name="firewall_schedule">الجدول الزمني</string>
@@ -91,8 +89,6 @@
     <string name="whitelist_domain_added">تمت إضافة النطاق إلى القائمة البيضاء: %s</string>
     <string name="whitelist_domain_removed">تمت إزالة النطاق من القائمة البيضاء</string>
     <string name="filter_chip_all">الكل</string>
-    <string name="filter_chip_enabled">مفعّل</string>
-    <string name="filter_chip_disabled">معطّل</string>
     <string name="blocklist_domains_empty">لا توجد نطاقات محظورة</string>
     <string name="blocklist_domain_added">تم حظر النطاق: %s</string>
     <string name="blocklist_domain_removed">تم إزالة النطاق من قائمة الحظر</string>
@@ -227,4 +223,8 @@
     <string name="firewall_app_info">معلومات التطبيق</string>
     <string name="firewall_clear_search">مسح</string>
     <string name="firewall_reset_rule">إعادة تعيين</string>
+    <string name="domain_rules_import_desc">استيراد النطاقات المسموح بها أو المحظورة من ملف hosts أو صيغة Adblock أو نص عادي</string>
+    <string name="paste_from_clipboard">لصق من الحافظة</string>
+    <string name="filter_category_starred">المميزة بنجمة</string>
+    <string name="filter_starred_empty">لا توجد عوامل تصفية مميزة بنجمة حتى الآن. اضغط على أيقونة النجمة في أي عامل تصفية لتثبيته هنا للوصول السريع.</string>
 </resources>

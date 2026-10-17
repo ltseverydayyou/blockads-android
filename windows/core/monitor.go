@@ -18,12 +18,13 @@ func (m *Manager) RunMonitor(ctx context.Context) {
 			m.mu.RLock()
 			wanted, reconnect := m.settings.ProtectionEnabled, m.settings.AutoReconnect
 			running, starting := m.running, m.engine != nil && !m.running
+			web, needsWeb := m.webProxy, m.settings.WebFilteringEnabled
 			m.mu.RUnlock()
 			if !wanted || starting {
 				continue
 			}
 			if running {
-				if err := verifyDNS(53); err == nil {
+				if err := verifyDNS(53); err == nil && (!needsWeb || (web != nil && web.IsRunning())) {
 					continue
 				} else {
 					log.Printf("DNS health check: %v", err)

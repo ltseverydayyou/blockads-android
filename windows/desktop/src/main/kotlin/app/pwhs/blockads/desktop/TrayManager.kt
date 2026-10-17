@@ -32,7 +32,7 @@ object TrayManager {
         val status = MenuItem("Status: Checking...").apply { isEnabled = false }
         val toggle = MenuItem("Toggle Ad Blocking")
         val open = MenuItem("Open BlockAds")
-        val exit = MenuItem("Exit")
+        val exit = MenuItem("Exit and stop protection")
 
         popup.add(status)
         popup.add(toggle)

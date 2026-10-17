@@ -1,7 +1,6 @@
 package app.pwhs.blockads.data.datastore.prefs
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import app.pwhs.blockads.data.entities.WireGuardConfig
@@ -24,7 +23,7 @@ class WireGuardProfileCorruptionTest {
 
     private fun newStore(): DataStore<Preferences> {
         val file = File(tempFolder.newFolder(), "wireguard.preferences_pb")
-        return PreferenceDataStoreFactory.create { file }
+        return newFilePreferencesStore(file)
     }
 
     private fun profile(id: String, key: String) = WireGuardProfile(

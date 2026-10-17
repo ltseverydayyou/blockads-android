@@ -4,7 +4,6 @@ import app.pwhs.blockads.BuildConfig
 import app.pwhs.blockads.data.AppDatabase
 import app.pwhs.blockads.data.dao.FirewallRuleDao
 import app.pwhs.blockads.data.datastore.AppPreferences
-import app.pwhs.blockads.data.entities.ProfileManager
 import app.pwhs.blockads.data.remote.FilterDownloadManager
 import app.pwhs.blockads.data.remote.api.CustomFilterApi
 import app.pwhs.blockads.data.repository.CustomFilterManager
@@ -15,18 +14,17 @@ import app.pwhs.blockads.ui.filter.FilterSetupViewModel
 import app.pwhs.blockads.ui.home.HomeViewModel
 import app.pwhs.blockads.ui.logs.LogViewModel
 import app.pwhs.blockads.ui.onboarding.OnboardingViewModel
-import app.pwhs.blockads.ui.profile.ProfileViewModel
+import app.pwhs.blockads.ui.config.ConfigViewModel
 import app.pwhs.blockads.ui.appearance.AppearanceViewModel
 import app.pwhs.blockads.ui.settings.SettingsViewModel
 import app.pwhs.blockads.ui.statistics.StatisticsViewModel
-import app.pwhs.blockads.ui.whitelist.AppWhitelistViewModel
 import app.pwhs.blockads.ui.appmanagement.AppManagementViewModel
-import app.pwhs.blockads.ui.customrules.CustomRulesViewModel
 import app.pwhs.blockads.ui.domainrules.DomainRulesViewModel
 import app.pwhs.blockads.ui.firewall.FirewallViewModel
 import app.pwhs.blockads.ui.splash.SplashViewModel
 import app.pwhs.blockads.ui.wireguard.WireGuardEditViewModel
 import app.pwhs.blockads.ui.wireguard.WireGuardImportViewModel
+import app.pwhs.blockads.ui.proxyvpn.ProxyVpnViewModel
 import app.pwhs.blockads.ui.httpsfiltering.HttpsFilteringViewModel
 import app.pwhs.blockads.ui.httpsfiltering.wizard.CertInstallationWizardViewModel
 import io.ktor.client.HttpClient
@@ -68,6 +66,8 @@ val appModule = module {
                 requestTimeoutMillis = 60_000
                 connectTimeoutMillis = 30_000
             }
+
+            install(io.ktor.client.plugins.websocket.WebSockets)
         }
     }
 
@@ -80,7 +80,7 @@ val appModule = module {
     single { get<AppDatabase>().whitelistDomainDao() }
     single { get<AppDatabase>().dnsErrorDao() }
     single { get<AppDatabase>().customDnsRuleDao() }
-    single { get<AppDatabase>().protectionProfileDao() }
+    single { get<AppDatabase>().configDao() }
     single { get<AppDatabase>().firewallRuleDao() }
     single { get<AppDatabase>().elementRuleDao() }
 
@@ -123,23 +123,22 @@ val appModule = module {
         )
     }
 
-    // Profile Manager
+    // GeoIP Database Manager
     single {
-        ProfileManager(
-            profileDao = get(),
-            filterListDao = get(),
-            appPrefs = get(),
-            filterRepo = get()
+        app.pwhs.blockads.data.geoip.GeoIpManager(
+            context = androidContext(),
+            client = get()
         )
     }
 
     // ViewModels
     viewModel {
         HomeViewModel(
+            context = androidContext(),
             appPrefs = get(),
             dnsLogDao = get(),
             filterRepo = get(),
-            profileDao = get(),
+            configDao = get(),
             filterListDao = get(),
             whitelistDomainDao = get(),
             customDnsRuleDao = get()
@@ -158,6 +157,18 @@ val appModule = module {
             firewallRuleDao = get()
         )
     }
+    single {
+        app.pwhs.blockads.utils.SettingsBackupManager(
+            context = androidApplication(),
+            appPrefs = get(),
+            filterListDao = get(),
+            whitelistDomainDao = get(),
+            customDnsRuleDao = get(),
+            firewallRuleDao = get(),
+            configDao = get(),
+            filterRepo = get()
+        )
+    }
     viewModel {
         SettingsViewModel(
             appPrefs = get(),
@@ -166,9 +177,8 @@ val appModule = module {
             whitelistDomainDao = get(),
             filterListDao = get(),
             customDnsRuleDao = get(),
-            profileDao = get(),
-            profileManager = get(),
             firewallRuleDao = get(),
+            backupManager = get(),
             application = androidApplication()
         )
     }
@@ -177,8 +187,8 @@ val appModule = module {
             filterRepo = get(),
             filterListDao = get(),
             customFilterManager = get(),
-            profileManager = get(),
-            application = androidApplication()
+            application = androidApplication(),
+            appPreferences = get()
         )
     }
     viewModel { (filterId: Long) ->
@@ -187,15 +197,8 @@ val appModule = module {
             filterListDao = get(),
             dnsLogDao = get(),
             filterRepo = get(),
-            profileManager = get(),
             application = androidApplication(),
             customFilterManager = get()
-        )
-    }
-    viewModel {
-        AppWhitelistViewModel(
-            appPrefs = get(),
-            application = androidApplication()
         )
     }
     viewModel {
@@ -205,16 +208,10 @@ val appModule = module {
         )
     }
     viewModel {
-        CustomRulesViewModel(
-            customDnsRuleDao = get(),
-            filterListRepository = get(),
-            application = androidApplication()
-        )
-    }
-    viewModel {
         DnsProviderViewModel(
             appPrefs = get(),
-            application = androidApplication()
+            application = androidApplication(),
+            configDao = get()
         )
     }
     viewModel {
@@ -231,11 +228,15 @@ val appModule = module {
         )
     }
     viewModel {
-        ProfileViewModel(
-            profileManager = get(),
-            profileDao = get(),
+        ConfigViewModel(
+            configDao = get(),
+            client = get(),
+            application = androidApplication(),
+            appPreferences = get(),
+            customDnsRuleDao = get(),
+            whitelistDomainDao = get(),
             filterListDao = get(),
-            application = androidApplication()
+            firewallRuleDao = get()
         )
     }
     viewModel {
@@ -260,11 +261,18 @@ val appModule = module {
         DomainRulesViewModel(
             whitelistDomainDao = get(),
             customDnsRuleDao = get(),
+            filterRepo = get(),
+            configDao = get(),
             application = androidApplication()
         )
     }
     viewModel {
         WireGuardImportViewModel(
+            application = androidApplication()
+        )
+    }
+    viewModel {
+        ProxyVpnViewModel(
             application = androidApplication()
         )
     }
@@ -295,6 +303,26 @@ val appModule = module {
         app.pwhs.blockads.ui.browser.elementrules.ElementRulesViewModel(
             application = androidApplication(),
             elementRuleDao = get()
+        )
+    }
+    viewModel {
+        app.pwhs.blockads.ui.settings.geoip.GeoIpViewModel(
+            application = androidApplication(),
+            geoIpManager = get(),
+            appPreferences = get()
+        )
+    }
+
+    // DNS Leak Test
+    single<app.pwhs.blockads.data.repository.DnsLeakRepository> {
+        app.pwhs.blockads.data.repository.DnsLeakRepositoryImpl(
+            client = get(),
+            appPrefs = get(),
+        )
+    }
+    viewModel {
+        app.pwhs.blockads.ui.dnsprovider.leak.DnsLeakTestViewModel(
+            dnsLeakRepository = get()
         )
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,15 +33,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pwhs.blockads.R
+import app.pwhs.blockads.data.entities.FilterList as FilterListEntity
 import app.pwhs.blockads.ui.event.UiEventEffect
-import app.pwhs.blockads.ui.filter.component.AddFilterDialog
+import app.pwhs.blockads.ui.filter.component.AddFilterBottomSheet
 import app.pwhs.blockads.ui.filter.component.CustomTabContent
-import app.pwhs.blockads.ui.filter.component.FilterListCard
+import app.pwhs.blockads.ui.filter.component.filterListItems
 import app.pwhs.blockads.ui.filter.component.FilterSearchBar
 import app.pwhs.blockads.ui.filter.component.FilterTabRow
 import app.pwhs.blockads.ui.filter.component.FilterTopBar
 import app.pwhs.blockads.ui.filter.data.FilterCategoryTab
 import app.pwhs.blockads.ui.filter.data.matchesCategory
+import app.pwhs.blockads.ui.filter.data.resolvedCategory
 import app.pwhs.blockads.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
@@ -50,15 +53,17 @@ import org.koin.androidx.compose.koinViewModel
 fun FilterSetupScreen(
     modifier: Modifier = Modifier,
     viewModel: FilterSetupViewModel = koinViewModel(),
-    onNavigateToFilterDetail: (filterId: Long) -> Unit = {},
-    onNavigateToCustomRules: () -> Unit = {}
+    onNavigateToFilterDetail: (filterId: Long) -> Unit = {}
 ) {
     val allLists by viewModel.filterLists.collectAsStateWithLifecycle()
     val filterLists by viewModel.filteredFilterLists.collectAsStateWithLifecycle()
     val isUpdatingFilter by viewModel.isUpdatingFilter.collectAsStateWithLifecycle()
+    val updateProgress by viewModel.updateProgress.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val starredUrls by viewModel.starredFilterUrls.collectAsStateWithLifecycle()
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var filterToEdit by remember { mutableStateOf<FilterListEntity?>(null) }
     var isSearchVisible by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(initialPage = 0) { FilterCategoryTab.entries.size }
@@ -69,13 +74,29 @@ fun FilterSetupScreen(
     LaunchedEffect(Unit) {
         viewModel.filterAddedEvent.collect {
             showAddDialog = false
+            filterToEdit = null
         }
     }
 
-    val activeCounts = remember(allLists) {
-        FilterCategoryTab.entries.associateWith { tab ->
-            allLists.count { it.matchesCategory(tab) && it.isEnabled }
+    val activeCounts = remember(allLists, starredUrls) {
+        val counts = mutableMapOf<FilterCategoryTab, Int>()
+        for (tab in FilterCategoryTab.entries) {
+            counts[tab] = 0
         }
+        for (filter in allLists) {
+            if (!filter.isEnabled) continue
+            counts[FilterCategoryTab.ALL] = (counts[FilterCategoryTab.ALL] ?: 0) + 1
+            if (starredUrls.contains(filter.url)) {
+                counts[FilterCategoryTab.STARRED] = (counts[FilterCategoryTab.STARRED] ?: 0) + 1
+            }
+            if (!filter.isBuiltIn) {
+                counts[FilterCategoryTab.CUSTOM] = (counts[FilterCategoryTab.CUSTOM] ?: 0) + 1
+            } else {
+                val cat = filter.resolvedCategory()
+                counts[cat] = (counts[cat] ?: 0) + 1
+            }
+        }
+        counts
     }
 
     Scaffold(
@@ -88,6 +109,7 @@ fun FilterSetupScreen(
                     if (!isSearchVisible) viewModel.setSearchQuery("")
                 },
                 isUpdatingFilter = isUpdatingFilter,
+                updateProgress = updateProgress,
                 onUpdateAllFilters = { viewModel.updateAllFilters() }
             )
         }
@@ -120,10 +142,17 @@ fun FilterSetupScreen(
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val currentTab = FilterCategoryTab.entries[page]
-                val tabFilters = filterLists.filter { it.matchesCategory(currentTab) }
+                val displayFilters = remember(filterLists, currentTab, starredUrls) {
+                    val tabFilters = filterLists.filter { it.matchesCategory(currentTab, starredUrls) }
+                    if (currentTab == FilterCategoryTab.ALL) {
+                        tabFilters.sortedWith(compareByDescending<FilterListEntity> { it.isEnabled }.thenBy { it.name })
+                    } else {
+                        tabFilters
+                    }
+                }
 
                 if (currentTab == FilterCategoryTab.CUSTOM) {
-                    if (isSearching && tabFilters.isEmpty()) {
+                    if (isSearching && displayFilters.isEmpty()) {
                         EmptyCategorySearch(searchQuery)
                     } else {
                         LazyColumn(
@@ -132,31 +161,35 @@ fun FilterSetupScreen(
                         ) {
                             item {
                                 CustomTabContent(
-                                    customFilters = tabFilters,
+                                    customFilters = displayFilters,
                                     onToggle = { viewModel.toggleFilterList(it) },
                                     onDelete = { viewModel.deleteFilterList(it) },
+                                    onEdit = { filterToEdit = it },
                                     onFilterClick = onNavigateToFilterDetail,
                                     onShowAddDialog = { showAddDialog = true },
-                                    onNavigateToCustomRules = onNavigateToCustomRules
+                                    starredUrls = starredUrls,
+                                    onToggleStar = { viewModel.toggleStarredFilter(it) }
                                 )
                             }
                         }
                     }
+                } else if (currentTab == FilterCategoryTab.STARRED && displayFilters.isEmpty() && !isSearching) {
+                    EmptyStarredFilter()
                 } else {
-                    if (isSearching && tabFilters.isEmpty()) {
+                    if (isSearching && displayFilters.isEmpty()) {
                         EmptyCategorySearch(searchQuery)
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp)
                         ) {
-                            item {
-                                FilterListCard(
-                                    filters = tabFilters,
-                                    onToggle = { viewModel.toggleFilterList(it) },
-                                    onFilterClick = onNavigateToFilterDetail
-                                )
-                            }
+                            filterListItems(
+                                filters = displayFilters,
+                                onToggle = { viewModel.toggleFilterList(it) },
+                                onFilterClick = onNavigateToFilterDetail,
+                                starredUrls = starredUrls,
+                                onToggleStar = { viewModel.toggleStarredFilter(it) }
+                            )
                         }
                     }
                 }
@@ -164,16 +197,29 @@ fun FilterSetupScreen(
         }
 
         val isAddingCustomFilter by viewModel.isAddingCustomFilter.collectAsStateWithLifecycle()
-        if (showAddDialog) {
-            AddFilterDialog(
-                onDismiss = { if (!isAddingCustomFilter) showAddDialog = false },
+        val addFilterProgress by viewModel.addFilterProgress.collectAsStateWithLifecycle()
+        if (showAddDialog || filterToEdit != null) {
+            AddFilterBottomSheet(
+                onDismiss = {
+                    if (!isAddingCustomFilter) {
+                        showAddDialog = false
+                        filterToEdit = null
+                    }
+                },
                 onAdd = { name, url, buildLocally ->
                     if (!isAddingCustomFilter) {
                         viewModel.addFilterList(name, url, buildLocally)
                     }
                 },
+                filterToEdit = filterToEdit,
+                onEdit = { filter, name, url, buildLocally ->
+                    if (!isAddingCustomFilter) {
+                        viewModel.editFilterList(filter, name, url, buildLocally)
+                    }
+                },
                 existingUrls = filterLists.map { it.url },
-                isValidating = isAddingCustomFilter
+                isValidating = isAddingCustomFilter,
+                progress = addFilterProgress
             )
         }
     }
@@ -201,6 +247,32 @@ private fun EmptyCategorySearch(
             Text(
                 text = stringResource(R.string.filter_search_no_results, searchQuery),
                 style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyStarredFilter(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = null,
+                modifier = Modifier.size(56.dp),
+                tint = TextSecondary.copy(alpha = 0.4f)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.filter_starred_empty),
+                style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
             )

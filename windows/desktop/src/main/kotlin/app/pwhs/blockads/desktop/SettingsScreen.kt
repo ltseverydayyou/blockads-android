@@ -62,7 +62,7 @@ private data class Choice(val value: String, val label: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: () -> Unit) {
+fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: () -> Unit, onWeb: () -> Unit, onApps: () -> Unit) {
     val scope = rememberCoroutineScope()
     var chooserTitle by remember { mutableStateOf<String?>(null) }
     var chooserChoices by remember { mutableStateOf<List<Choice>>(emptyList()) }
@@ -90,13 +90,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                     scope.launch { state.updateSettings { current -> current.copy(autoReconnect = it) } }
                 }
                 DividerInset()
-                SettingItem(Icons.Default.SettingsEthernet, "Routing mode", routingLabel(state.settings.routingMode)) {
-                    openChoice(
-                        "Routing mode",
-                        state.settings.routingMode,
-                        listOf(Choice("direct", "Local DNS filtering")),
-                    ) { v -> state.updateSettings { current -> current.copy(routingMode = v) } }
-                }
+                SettingItem(Icons.Default.Http, "Web & HTTPS filtering", if (state.settings.httpsFilteringEnabled) "URL filtering, cosmetic CSS, and scriptlets" else "Set up page-level blocking") { onWeb() }
                 DividerInset()
                 SettingsToggleItem(Icons.Default.Security, "SafeSearch", "Force supported search engines into SafeSearch.", state.settings.safeSearchEnabled) {
                     scope.launch { state.updateSettings { current -> current.copy(safeSearchEnabled = it) } }
@@ -118,7 +112,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                                 dnsProtocol = when (id) {
                                     "system" -> "PLAIN"
                                     "mullvad" -> "DOH"
-                                    else -> current.dnsProtocol
+                                    else -> if (p.dohUrl.isNotBlank()) "DOH" else "PLAIN"
                                 },
                             )
                         }
@@ -126,7 +120,8 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                 }
                 DividerInset()
                 SettingItem(Icons.Default.NetworkCheck, "DNS protocol", state.settings.dnsProtocol) {
-                    openChoice("DNS protocol", state.settings.dnsProtocol, listOf(Choice("PLAIN", "Plain DNS"), Choice("DOH", "DNS-over-HTTPS"), Choice("DOT", "DNS-over-TLS"), Choice("DOQ", "DNS-over-QUIC"))) { v ->
+                    val choices = if (state.settings.dnsProviderId != "system" && state.settings.dohUrl.isNotBlank()) listOf(Choice("PLAIN", "Plain DNS"), Choice("DOH", "DNS-over-HTTPS")) else listOf(Choice("PLAIN", "Plain DNS"))
+                    openChoice("DNS protocol", state.settings.dnsProtocol, choices) { v ->
                         state.updateSettings { current -> current.copy(dnsProtocol = v) }
                     }
                 }
@@ -149,18 +144,15 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                     openChoice("Accent color", state.settings.accentColor, listOf("green", "blue", "purple", "orange", "pink", "teal", "grey").map { Choice(it, it.replaceFirstChar(Char::uppercase)) }) { v -> state.updateSettings { current -> current.copy(accentColor = v) } }
                 }
                 DividerInset()
-                SettingsToggleItem(Icons.Default.Language, "Navigation labels", "Show labels under the bottom navigation icons.", state.settings.showNavigationLabels) {
+                SettingsToggleItem(Icons.Default.Language, "Navigation labels", "Show labels in the navigation bar or desktop rail.", state.settings.showNavigationLabels) {
                     scope.launch { state.updateSettings { current -> current.copy(showNavigationLabels = it) } }
                 }
             }
 
             Spacer(Modifier.height(24.dp))
-            SectionHeader("Applications", "Windows equivalents of the Android app-management options.")
+            SectionHeader("Applications")
             SectionCard {
-                SettingsToggleItem(Icons.Default.Wifi, "Pause on trusted Wi-Fi", "Pause protection on trusted wireless networks.", state.settings.pauseOnTrusted) {
-                    scope.launch { state.updateSettings { current -> current.copy(pauseOnTrusted = it) } }
-                }
-                DividerInset()
+                SettingItem(Icons.Default.Shield, "Firewall & app rules", "Windows firewall blocks and web-filter bypass by executable.") { onApps() }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -175,10 +167,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                 SettingItem(Icons.Default.History, "Update frequency", state.settings.autoUpdateFrequency) {
                     openChoice("Update frequency", state.settings.autoUpdateFrequency, listOf("6h", "12h", "24h", "48h", "manual").map { Choice(it, if (it == "manual") "Manual" else "Every $it") }) { v -> state.updateSettings { current -> current.copy(autoUpdateFrequency = v) } }
                 }
-                DividerInset()
-                SettingsToggleItem(Icons.Default.Wifi, "Update on Wi-Fi only", "Avoid automatic filter downloads on metered/mobile connections.", state.settings.autoUpdateWifiOnly) {
-                    scope.launch { state.updateSettings { current -> current.copy(autoUpdateWifiOnly = it) } }
-                }
+
             }
 
             Spacer(Modifier.height(24.dp))
@@ -187,14 +176,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                 SettingsToggleItem(Icons.Default.History, "Record DNS logs", "Store DNS query history locally on this PC.", state.settings.recordDnsLogs) {
                     scope.launch { state.updateSettings { current -> current.copy(recordDnsLogs = it) } }
                 }
-                DividerInset()
-                SettingsToggleItem(Icons.Default.Notifications, "Daily summary", "Daily protection summary notification.", state.settings.dailySummaryEnabled) {
-                    scope.launch { state.updateSettings { current -> current.copy(dailySummaryEnabled = it) } }
-                }
-                DividerInset()
-                SettingsToggleItem(Icons.Default.Notifications, "Milestone notifications", "Notify when BlockAds reaches blocking milestones.", state.settings.milestoneNotificationsEnabled) {
-                    scope.launch { state.updateSettings { current -> current.copy(milestoneNotificationsEnabled = it) } }
-                }
+
             }
 
             Spacer(Modifier.height(24.dp))
@@ -211,7 +193,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
 
             Spacer(Modifier.height(24.dp))
             Text("BlockAds for Windows", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Desktop port using the original BlockAds DNS/filter engine and the Android app's Material 3 visual system.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text("Windows v2.0.0 · Based on BlockAds Android v7.0.0 by Nguyen Quang Minh. Uses its current Material 3 design, DNS engine, and web filters.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             Spacer(Modifier.height(120.dp))
         }
     }
@@ -250,7 +232,6 @@ private fun ChoiceDialog(title: String, selected: String, choices: List<Choice>,
     )
 }
 
-private fun routingLabel(value: String) = when (value) { "wireguard" -> "WireGuard Mode"; "root" -> "Root Proxy Mode"; else -> "Direct / Local DNS" }
 private fun responseLabel(value: String) = when (value.lowercase()) { "nxdomain" -> "NXDOMAIN"; "refused" -> "REFUSED"; else -> "0.0.0.0" }
 private fun dnsProviderLabel(id: String) = dnsProviders().firstOrNull { it.value == id }?.label ?: id
 private fun dnsProviders() = listOf(

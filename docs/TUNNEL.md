@@ -36,6 +36,8 @@ Pass `-Ptunnel.source=local` to build `tunnel/` with gomobile into `build/tunnel
 
 This needs Go 1.23.5 and Android NDK r26b. `scripts/build_tunnel.sh` does the gomobile invocation on its own if you want the AAR without running a Gradle build.
 
+On Windows, `-Ptunnel.source=local` uses `scripts/build-tunnel-windows.ps1` with the installed Android SDK/NDK, JDK 21, and pinned Go/gomobile toolchains. The script can also be run directly; then use `-Ptunnel.source=prebuilt` to consume its output without rebuilding.
+
 There is a third mode, `-Ptunnel.source=prebuilt`, for when you have already produced `build/tunnel/tunnel.aar` yourself and want Gradle to consume it as-is: it neither downloads nor rebuilds. This is what the F-Droid recipe uses. F-Droid runs gomobile itself, under its own `GOPATH`, and those shell exports do not reach the Gradle process — so `local` would invoke gomobile a second time and would not find it.
 
 `tunnel.source` therefore has three values:

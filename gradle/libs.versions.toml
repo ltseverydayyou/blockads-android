@@ -37,7 +37,7 @@ tvMaterial = "1.0.0-alpha07"
 # Prebuilt Go tunnel. Published as a GitHub Release asset by
 # .github/workflows/update_tunnel.yml; the checksum is pinned in gradle/tunnel.aar.sha256.
 # Format: <release date>.<short git tree hash of tunnel/>
-tunnel = "2026.10.04.b36020fe"
+tunnel = "2026.10.17.759c6578"
 
 [libraries]
 tunnel = { module = "app.pwhs:tunnel", version.ref = "tunnel" }
@@ -65,6 +65,7 @@ androidx-datastore-preferences = { group = "androidx.datastore", name = "datasto
 ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }
 ktor-client-cio = { group = "io.ktor", name = "ktor-client-cio", version.ref = "ktor" }
 ktor-client-logging = { group = "io.ktor", name = "ktor-client-logging", version.ref = "ktor" }
+ktor-client-websockets = { group = "io.ktor", name = "ktor-client-websockets", version.ref = "ktor" }
 koin-bom = { group = "io.insert-koin", name = "koin-bom", version.ref = "koin" }
 koin-core = { group = "io.insert-koin", name = "koin-core" }
 koin-android = { group = "io.insert-koin", name = "koin-android" }

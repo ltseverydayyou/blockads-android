@@ -12,6 +12,10 @@
     <string name="vpn_alert_channel_description">Cảnh báo quan trọng về thay đổi trạng thái VPN</string>
     <string name="vpn_revoked_title">Chặn quảng cáo đã dừng</string>
     <string name="vpn_revoked_text">Ứng dụng VPN khác đã chiếm kết nối. Nhấn để bật lại BlockAds.</string>
+    <string name="vpn_revoked_card_title">Bảo vệ đã tạm dừng</string>
+    <string name="vpn_revoked_card_desc">Một ứng dụng VPN khác vừa kết nối. Lưu lượng của bạn hiện không được BlockAds lọc.</string>
+    <string name="vpn_revoked_action_reconnect">Bật lại</string>
+    <string name="vpn_revoked_action_dismiss">Bỏ qua</string>
     <string name="vpn_stopped_title">BlockAds đã tạm dừng</string>
     <string name="vpn_stopped_text">Chặn quảng cáo đã tắt. Nhấn Bật để tiếp tục.</string>
     <string name="vpn_stopped_action_enable">Bật</string>
@@ -81,4 +85,28 @@
     <string name="vpn_notification_action_retry">Thử lại</string>
     <string name="vpn_notification_no_internet_title">Mất kết nối Internet</string>
     <string name="vpn_notification_no_internet_text">Đang chờ mạng khả dụng…</string>
+
+    <!-- Stability Tip Card -->
+    <string name="home_tip_battery_title">Hoạt động chạy ngầm</string>
+    <string name="home_tip_battery_desc">Tắt tối ưu hóa pin</string>
+    <string name="home_tip_battery_action">Cho phép</string>
+    <string name="home_tip_battery_enabled">Đã bật</string>
+    <string name="home_tip_always_on_title">VPN luôn bật</string>
+    <string name="home_tip_always_on_desc">Bật tính năng này trong cài đặt VPN hệ thống</string>
+    <string name="home_tip_always_on_action">Cài đặt</string>
+    <string name="home_tip_always_on_enabled">Đã bật</string>
+    <string name="home_tip_step_format">Mẹo %1$d/%2$d</string>
+    <string name="home_tip_feature_badge">Mẹo hay</string>
+    <string name="home_tip_feature_app_title">Bỏ qua ứng dụng</string>
+    <string name="home_tip_feature_app_desc">Loại trừ app ngân hàng, ví điện tử khỏi bộ lọc VPN</string>
+    <string name="home_tip_feature_app_action">Quản lý</string>
+    <string name="home_tip_feature_trusted_title">Mạng Wi-Fi tin cậy</string>
+    <string name="home_tip_feature_trusted_desc">Tự động tạm dừng VPN khi dùng Wi-Fi gia đình</string>
+    <string name="home_tip_feature_trusted_action">Cài đặt</string>
+    <string name="home_tip_feature_https_title">Lọc HTTPS nâng cao</string>
+    <string name="home_tip_feature_https_desc">Chặn quảng cáo web và mạng xã hội triệt để</string>
+    <string name="home_tip_feature_https_action">Khám phá</string>
+    <string name="home_tip_feature_wireguard_title">Tích hợp WireGuard</string>
+    <string name="home_tip_feature_wireguard_desc">Dùng server VPN riêng của bạn cùng BlockAds</string>
+    <string name="home_tip_feature_wireguard_action">Thử ngay</string>
 </resources>

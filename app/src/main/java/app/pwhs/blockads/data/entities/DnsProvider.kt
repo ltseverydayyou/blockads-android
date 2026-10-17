@@ -1,6 +1,7 @@
 package app.pwhs.blockads.data.entities
 
 import androidx.annotation.DrawableRes
+import app.pwhs.blockads.R
 
 data class DnsProvider(
     val id: String,
@@ -27,7 +28,8 @@ object DnsProviders {
         category = DnsCategory.STANDARD,
         ipAddress = "0.0.0.0", // Dynamically resolved at runtime
         dohUrl = null,
-        description = "Use your network's default DNS servers"
+        description = "Use your network's default DNS servers",
+        iconRes = R.drawable.ic_dns_system
     )
 
     val GOOGLE = DnsProvider(
@@ -36,7 +38,8 @@ object DnsProviders {
         category = DnsCategory.STANDARD,
         ipAddress = "8.8.8.8",
         dohUrl = "https://dns.google/dns-query",
-        description = "Fast and reliable DNS service by Google"
+        description = "Fast and reliable DNS service by Google",
+        iconRes = R.drawable.ic_brand_google
     )
 
     val CLOUDFLARE = DnsProvider(
@@ -45,7 +48,8 @@ object DnsProviders {
         category = DnsCategory.PRIVACY,
         ipAddress = "1.1.1.1",
         dohUrl = "https://cloudflare-dns.com/dns-query",
-        description = "Privacy-focused, fastest DNS resolver"
+        description = "Privacy-focused, fastest DNS resolver",
+        iconRes = R.drawable.ic_dns_cloudflare
     )
 
     val CLOUDFLARE_ODOH = DnsProvider(
@@ -55,7 +59,8 @@ object DnsProviders {
         ipAddress = "1.1.1.1",
         dohUrl = "https://odoh.cloudflare-dns.com/dns-query",
         odohRelayUrl = "https://odoh-relay.edgecompute.app/",
-        description = "Oblivious DoH separating IP from DNS queries via Fastly relay"
+        description = "Oblivious DoH separating IP from DNS queries via Fastly relay",
+        iconRes = R.drawable.ic_dns_cloudflare
     )
 
     val ADGUARD = DnsProvider(
@@ -64,7 +69,8 @@ object DnsProviders {
         category = DnsCategory.PRIVACY,
         ipAddress = "94.140.14.14",
         dohUrl = "https://dns.adguard-dns.com/dns-query",
-        description = "Blocks ads and trackers at DNS level"
+        description = "Blocks ads and trackers at DNS level",
+        iconRes = R.drawable.ic_dns_adguard
     )
 
     val QUAD9 = DnsProvider(
@@ -73,7 +79,8 @@ object DnsProviders {
         category = DnsCategory.PRIVACY,
         ipAddress = "9.9.9.9",
         dohUrl = "https://dns.quad9.net/dns-query",
-        description = "Security and privacy-focused DNS"
+        description = "Security and privacy-focused DNS",
+        iconRes = R.drawable.ic_dns_quad9
     )
 
     val QUAD9_DOQ = DnsProvider(
@@ -82,7 +89,8 @@ object DnsProviders {
         category = DnsCategory.PRIVACY,
         ipAddress = "9.9.9.9",
         dohUrl = "quic://dns.quad9.net",
-        description = "Security and privacy-focused DNS over QUIC"
+        description = "Security and privacy-focused DNS over QUIC",
+        iconRes = R.drawable.ic_dns_quad9
     )
 
     val OPENDNS = DnsProvider(
@@ -90,8 +98,9 @@ object DnsProviders {
         name = "OpenDNS",
         category = DnsCategory.STANDARD,
         ipAddress = "208.67.222.222",
-        dohUrl = null,
-        description = "Reliable DNS with optional content filtering"
+        dohUrl = "https://doh.opendns.com/dns-query",
+        description = "Reliable DNS with optional content filtering",
+        iconRes = R.drawable.ic_dns_opendns
     )
 
     val OPENDNS_FAMILY = DnsProvider(
@@ -99,8 +108,9 @@ object DnsProviders {
         name = "OpenDNS Family Shield",
         category = DnsCategory.FAMILY,
         ipAddress = "208.67.222.123",
-        dohUrl = null,
-        description = "Family-safe DNS blocking adult content"
+        dohUrl = "https://doh.familyshield.opendns.com/dns-query",
+        description = "Family-safe DNS blocking adult content",
+        iconRes = R.drawable.ic_dns_opendns
     )
 
     val CLOUDFLARE_FAMILY = DnsProvider(
@@ -109,7 +119,8 @@ object DnsProviders {
         category = DnsCategory.FAMILY,
         ipAddress = "1.1.1.3",
         dohUrl = "https://family.cloudflare-dns.com/dns-query",
-        description = "Cloudflare DNS with malware and adult content blocking"
+        description = "Cloudflare DNS with malware and adult content blocking",
+        iconRes = R.drawable.ic_dns_cloudflare
     )
 
     val DNSBUNKER = DnsProvider(
@@ -118,7 +129,8 @@ object DnsProviders {
         category = DnsCategory.PRIVACY,
         ipAddress = "185.250.250.61",
         dohUrl = "https://dnsbunker.org/dns-query",
-        description = "Encrypted DNS from Germany with Hagezi ad, tracker & threat blocking"
+        description = "Encrypted DNS from Germany with Hagezi ad, tracker & threat blocking",
+        iconRes = R.drawable.ic_dns_dnsbunker
     )
 
     val DNSBUNKER_DOQ = DnsProvider(
@@ -127,28 +139,63 @@ object DnsProviders {
         category = DnsCategory.PRIVACY,
         ipAddress = "185.250.250.61",
         dohUrl = "quic://dnsbunker.org",
-        description = "DNS over QUIC from Germany with Hagezi ad & threat blocking"
+        description = "DNS over QUIC from Germany with Hagezi ad & threat blocking",
+        iconRes = R.drawable.ic_dns_dnsbunker
     )
 
-    val MULLVAD = DnsProvider(
-        id = "mullvad",
-        name = "Mullvad DNS",
+    val CLOUDFLARE_H3 = DnsProvider(
+        id = "cloudflare_h3",
+        name = "Cloudflare (HTTP/3)",
         category = DnsCategory.PRIVACY,
-        ipAddress = "194.242.2.2",
-        dohUrl = "https://dns.mullvad.net/dns-query",
-        description = "Audited no-logging DNS by Mullvad VPN"
+        ipAddress = "1.1.1.1",
+        dohUrl = "h3://cloudflare-dns.com/dns-query",
+        description = "Next-gen DNS over HTTP/3 (QUIC) by Cloudflare",
+        iconRes = R.drawable.ic_dns_cloudflare
+    )
+
+    val GOOGLE_H3 = DnsProvider(
+        id = "google_h3",
+        name = "Google (HTTP/3)",
+        category = DnsCategory.STANDARD,
+        ipAddress = "8.8.8.8",
+        dohUrl = "h3://dns.google/dns-query",
+        description = "Fast DNS over HTTP/3 by Google",
+        iconRes = R.drawable.ic_brand_google
+    )
+
+    val ADGUARD_STAMP = DnsProvider(
+        id = "adguard_stamp",
+        name = "AdGuard (DNS Stamp)",
+        category = DnsCategory.PRIVACY,
+        ipAddress = "94.140.14.14",
+        dohUrl = "sdns://BAEAAAAAAAAADDk0LjE0MC4xNC4xNAATZG5zLmFkZ3VhcmQtZG5zLmNvbQ",
+        description = "AdGuard DNS loaded from official DNS Stamp (sdns://)",
+        iconRes = R.drawable.ic_dns_adguard
+    )
+
+    val CLOUDFLARE_STAMP = DnsProvider(
+        id = "cloudflare_stamp",
+        name = "Cloudflare (DNS Stamp)",
+        category = DnsCategory.PRIVACY,
+        ipAddress = "1.1.1.1",
+        dohUrl = "sdns://AgMAAAAAAAAABzEuMS4xLjEAEmNsb3VkZmxhcmUtZG5zLmNvbQovZG5zLXF1ZXJ5",
+        description = "Cloudflare DNS loaded from official DNS Stamp (sdns://)",
+        iconRes = R.drawable.ic_dns_cloudflare
     )
 
     val ALL_PROVIDERS = listOf(
         SYSTEM,
         ADGUARD,
+        ADGUARD_STAMP,
         CLOUDFLARE,
+        CLOUDFLARE_H3,
+        CLOUDFLARE_STAMP,
         CLOUDFLARE_ODOH,
         CLOUDFLARE_FAMILY,
         DNSBUNKER,
         DNSBUNKER_DOQ,
         GOOGLE,
-        MULLVAD,
+        GOOGLE_H3,
         OPENDNS,
         OPENDNS_FAMILY,
         QUAD9,
@@ -158,4 +205,16 @@ object DnsProviders {
     fun getById(id: String): DnsProvider? = ALL_PROVIDERS.find { it.id == id }
 
     fun getByIp(ip: String): DnsProvider? = ALL_PROVIDERS.find { it.ipAddress == ip }
+
+    fun getSecondaryIp(provider: DnsProvider): String? = when (provider.id) {
+        QUAD9.id, QUAD9_DOQ.id -> "149.112.112.112"
+        CLOUDFLARE.id, CLOUDFLARE_H3.id, CLOUDFLARE_STAMP.id, CLOUDFLARE_ODOH.id -> "1.0.0.1"
+        CLOUDFLARE_FAMILY.id -> "1.0.0.3"
+        ADGUARD.id, ADGUARD_STAMP.id -> "94.140.14.15"
+        GOOGLE.id, GOOGLE_H3.id -> "8.8.4.4"
+        OPENDNS.id -> "208.67.220.220"
+        OPENDNS_FAMILY.id -> "208.67.220.123"
+        DNSBUNKER.id, DNSBUNKER_DOQ.id -> "185.250.250.62"
+        else -> null
+    }
 }

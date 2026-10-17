@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -41,8 +42,11 @@ func ensureElevated() bool {
 
 func startDNSCleanupWatchdog() {
 	pid := strconv.Itoa(os.Getpid())
-	comment := "BlockAds DNS-only interception owner=" + pid
-	script := "$targetPid=" + pid + ";try{Wait-Process -Id $targetPid -ErrorAction Stop}catch{};$owned=@(Get-DnsClientNrptRule -ErrorAction SilentlyContinue|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -eq '" + comment + "'});if($owned.Count -gt 0){foreach($r in $owned){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction SilentlyContinue};Clear-DnsClientCache -ErrorAction SilentlyContinue}"
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	script := "$targetPid=" + pid + ";try{Wait-Process -Id $targetPid -ErrorAction Stop}catch{};& '" + strings.ReplaceAll(exe, "'", "''") + "' --cleanup-owner " + pid
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := cmd.Start(); err == nil {

@@ -89,7 +89,8 @@ func NewMitmTcpHandler(
 		}
 
 		// Never attempt to dial our virtual TUN DNS IPs on non-DNS ports
-		if flow.serverIP.String() == "100.64.100.1" || flow.serverIP.String() == "fd00::1" {
+		s := flow.serverIP.String()
+		if s == "100.64.100.1" || s == "fd00::1" || s == "192.0.2.2" || s == "2001:db8:1111::2" {
 			return
 		}
 
@@ -97,6 +98,11 @@ func NewMitmTcpHandler(
 		// and an app tries to connect directly to known public DoH server IPs,
 		// close immediately so it falls back to system DNS on port 53.
 		if blocker != nil && blocker.IsDoHBlockingEnabled() && flow.serverPort == 443 && IsKnownPublicDoHIP(flow.serverIP) {
+			return
+		}
+
+		// Gate -1.6 — Ruleset IP rules (e.g. IP-CIDR, REJECT)
+		if blocker != nil && blocker.IsDomainBlocked(flow.serverIP.String()) {
 			return
 		}
 

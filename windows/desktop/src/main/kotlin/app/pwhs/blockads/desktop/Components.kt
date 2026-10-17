@@ -119,7 +119,7 @@ fun PowerButton(
 }
 
 @Composable
-fun StatCard(icon: ImageVector, label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+fun StatCard(icon: ImageVector, label: String, value: String, color: Color, modifier: Modifier = Modifier, chartData: List<Float> = emptyList()) {
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -130,6 +130,7 @@ fun StatCard(icon: ImageVector, label: String, value: String, color: Color, modi
             Spacer(Modifier.height(12.dp))
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            if (chartData.isNotEmpty()) { Spacer(Modifier.height(8.dp)); MiniBarChart(chartData.takeLast(10), color, Modifier.fillMaxWidth().height(28.dp)) }
         }
     }
 }
@@ -157,10 +158,11 @@ fun SettingsToggleItem(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(16.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onCheckedChange(!checked) }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
@@ -171,6 +173,7 @@ fun SettingsToggleItem(
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary),
         )

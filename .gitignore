@@ -35,7 +35,7 @@ play-store-key.json
 app/libs/
 blockadstv/libs/
 
-# Bundled filter lists – committed to repo for reproducible builds
+# Bundled filter lists вЂ“ committed to repo for reproducible builds
 # Run ./scripts/bundle_filters.sh before tagging a release to update
 
 # Sentry Config File
@@ -50,3 +50,5 @@ adguard
 windows/dist/
 windows/desktop/build/
 windows/desktop/src/main/resources/backend/BlockAdsCore.exe
+android-re-workspace/
+

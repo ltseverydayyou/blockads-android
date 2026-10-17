@@ -76,7 +76,7 @@ func (m *Manager) download(url, path string, force bool) error {
 	return os.Rename(tmp, path)
 }
 
-const dnsFilterCompilerVersion = "2"
+const dnsFilterCompilerVersion = "3"
 
 func (m *Manager) ensureSafeLocalDNSFilter(f *FilterList, force bool) error {
 	sourceURL := strings.TrimSpace(f.OriginalURL)
@@ -134,7 +134,8 @@ func (m *Manager) loadEnabledFilters(force bool) (int, error) {
 	eng := m.engine
 	m.mu.RUnlock()
 	var adTries, secTries, adBlooms, secBlooms []string
-	var cssParts, scriptParts []string
+	cssParts := []string{assetText("adblock_cosmetic.css")}
+ var scriptParts []string
 	total := 0
 	enabledFilters := 0
 	loadedFilters := 0

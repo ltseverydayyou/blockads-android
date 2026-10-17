@@ -57,8 +57,6 @@
     <string name="firewall_title">ไฟร์วอลล์</string>
     <string name="firewall_count">บล็อกแล้ว %d แอป</string>
     <string name="firewall_search">ค้นหาแอป…</string>
-    <string name="firewall_enable">เปิดใช้งานไฟร์วอลล์</string>
-    <string name="firewall_enable_desc">บล็อกการเข้าถึงอินเทอร์เน็ตสำหรับแอปที่เลือกผ่าน DNS</string>
     <string name="firewall_block_wifi">บล็อก Wi-Fi</string>
     <string name="firewall_block_mobile">บล็อกข้อมูลมือถือ</string>
     <string name="firewall_schedule">ตารางเวลา</string>
@@ -78,8 +76,6 @@
     <string name="filter_error_invalid_url">กรุณากรอก URL ที่ถูกต้อง (http:// หรือ https://)</string>
     <string name="filter_error_duplicate_url">มีรายการตัวกรองนี้อยู่แล้ว</string>
     <string name="filter_chip_all">ทั้งหมด</string>
-    <string name="filter_chip_enabled">เปิดใช้งาน</string>
-    <string name="filter_chip_disabled">ปิดใช้งาน</string>
     <string name="blocklist_domains_empty">ไม่มีโดเมนที่ถูกบล็อก</string>
     <string name="blocklist_domain_added">บล็อกโดเมนแล้ว: %s</string>
     <string name="blocklist_domain_removed">ลบโดเมนออกจากรายการบล็อกแล้ว</string>
@@ -214,4 +210,8 @@
     <string name="firewall_app_info">ข้อมูลแอป</string>
     <string name="firewall_clear_search">ล้าง</string>
     <string name="firewall_reset_rule">รีเซ็ต</string>
+    <string name="domain_rules_import_desc">นำเข้าโดเมนที่อนุญาตหรือถูกบล็อกจากไฟล์ hosts, ไวยากรณ์ Adblock หรือข้อความธรรมดา</string>
+    <string name="paste_from_clipboard">วางจากคลิปบอร์ด</string>
+    <string name="filter_category_starred">ติดดาว</string>
+    <string name="filter_starred_empty">ยังไม่มีตัวกรองที่ติดดาว แตะไอคอนรูปดาวบนตัวกรองใดก็ได้เพื่อปักหมุดไว้ที่นี่เพื่อให้เข้าถึงได้อย่างรวดเร็ว</string>
 </resources>

@@ -38,6 +38,17 @@ class GoTunnelAdapter(
 ) {
     private val engine = tunnel.Tunnel.newEngine()
 
+    init {
+        TunnelRuleLoader.loadGeoIPDatabase(context, engine)
+    }
+
+    /**
+     * Hot-reload the GeoIP database into the Go engine when a new version is downloaded.
+     */
+    fun reloadGeoIp() {
+        TunnelRuleLoader.loadGeoIPDatabase(context, engine)
+    }
+
     @Volatile
     private var isRunning = false
 
@@ -209,6 +220,10 @@ class GoTunnelAdapter(
         }
     }
 
+    fun setBlockWebRtc(enabled: Boolean) {
+        engine.setBlockWebRTC(enabled)
+    }
+
     /**
      * Set the DNS log callback.
      */
@@ -251,16 +266,6 @@ class GoTunnelAdapter(
         }
     }
 
-    /**
-     * Start the Go tunnel engine.
-     * This method blocks the calling thread until [stop] is called.
-     *
-     * @param vpnInterface The TUN file descriptor from VpnService
-     * @param wgConfigJson Optional WireGuard config JSON
-     * @param httpsFilteringEnabled True if MITM proxy should be started
-     * @param selectedBrowsers Set of package names allowed for MITM
-     * @param certDir Directory to store the proxy's root CA certificate
-     */
     fun start(
         vpnInterface: android.os.ParcelFileDescriptor, 
         wgConfigJson: String = "",
@@ -269,55 +274,38 @@ class GoTunnelAdapter(
         certDir: String = "",
         filterHttp3: Boolean = false,
         blockDohBypass: Boolean = false,
-        socketProtector: ((Int) -> Boolean)? = null
+        blockWebRtc: Boolean = false,
+        socketProtector: ((Int) -> Boolean)? = null,
+        ssConfigJson: String = ""
     ) {
         if (isRunning) return
         isRunning = true
 
-        // 1. Synchronize the MITM state before starting the tunnel.
-        // HTTPS filtering now runs through the userspace TCP/IP stack
-        // (Phase E): each TCP flow is terminated in Go with real
-        // source-UID visibility, so per-app scoping (MITM only the
-        // selected browsers) actually works on Android 10+. The legacy
-        // VpnService HTTP proxy path is no longer used.
-        // WireGuard and the userspace TCP/IP stack are mutually exclusive:
-        // the stack terminates each flow and dials it directly, bypassing the
-        // WG tunnel. The engine is created once (onCreate) and reused across
-        // VPN restarts, so a `useTcpStack=true` left over from an earlier
-        // HTTPS-filtering session would silently hijack all non-DNS WireGuard
-        // traffic — the handshake still completes, but SSH/ping never enter
-        // the tunnel. Set the flag explicitly on every start from the current
-        // mode so stale state can't leak across a mode switch.
+        try {
+            engine.setShadowsocksConfig(ssConfigJson)
+            if (ssConfigJson.isNotEmpty()) {
+                Timber.d("Configured Shadowsocks outbound in Go engine")
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to configure Shadowsocks in Go engine")
+        }
+
         val mitmMode = httpsFilteringEnabled && certDir.isNotEmpty() && wgConfigJson.isEmpty()
         engine.setUseTcpStack(mitmMode)
 
         if (mitmMode) {
             try {
                 val pm = context.packageManager
-                val browsers = selectedBrowsers.ifEmpty { loadPresetBrowsers() }
+                val browsers = selectedBrowsers.ifEmpty { TunnelRuleLoader.loadPresetBrowsers(context) }
                 val uids = browsers.mapNotNull { pkg ->
                     runCatching { pm.getPackageUid(pkg, 0) }.getOrNull()
                 }.joinToString(",")
 
-                // Init CA + filter, register UIDs.
                 engine.startStackMitm(certDir)
                 engine.setMitmAllowedUIDs(uids)
                 engine.setFilterHttp3(filterHttp3)
 
-                try {
-                    val loaded = BlocklistInfo.fromAsset(context, "https_passthrough.txt")?.use { info ->
-                        engine.setExtraPassthroughSuffixesFromFd(info.fd, info.startOffset, info.length)
-                        true
-                    } ?: false
-                    if (!loaded) {
-                        val passthrough = context.assets.open("https_passthrough.txt")
-                            .bufferedReader().use { it.readText() }
-                        engine.setExtraPassthroughSuffixes(passthrough)
-                    }
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to load https_passthrough.txt asset")
-                }
-
+                TunnelRuleLoader.loadExtraPassthrough(context, engine)
                 Timber.d("HTTPS filtering via userspace TCP/IP stack (browsers=${browsers.size}, uids=$uids)")
             } catch (e: Exception) {
                 Timber.e(e, "Failed to init stack MITM on VPN boot")
@@ -331,10 +319,9 @@ class GoTunnelAdapter(
         setupUidResolver()
         setupAppUidResolver()
 
-        // Load DoH blacklist asset to prevent DNS-over-HTTPS bypass if enabled (Issue #145)
         setBlockDohBypass(blockDohBypass)
+        setBlockWebRtc(blockWebRtc)
 
-        // Give Go the paths to the Mmap logs so it can read them natively for max speed
         updateTries()
         updateCosmeticRules()
 
@@ -478,15 +465,18 @@ class GoTunnelAdapter(
     /**
      * Get engine statistics as JSON.
      */
-    fun getStats(): String {
-        return engine.stats
-    }
+    fun getStats(): String = engine.stats
 
-    private fun loadPresetBrowsers(): Set<String> = runCatching {
-        context.assets.open("preset/browsers.txt").bufferedReader().useLines { lines ->
-            lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
-        }
-    }.getOrDefault(setOf("com.android.chrome", "org.mozilla.firefox", "com.brave.browser"))
+    fun setRulesetConfig(content: String): Long = runCatching {
+        val count = engine.setRulesetConfig(content)
+        TunnelRuleLoader.loadCachedRemoteRulesets(context, engine)
+        TunnelRuleLoader.applyProfileDnsIfPresent(engine) { p, f -> configureDns("PLAIN", p, f, "") }
+        count
+    }.onFailure { Timber.e(it, "Failed to set ruleset config") }.getOrDefault(0L)
+
+    fun clearRulesetConfig() {
+        engine.clearRulesetConfig()
+    }
 
     companion object {
         private fun dnsQueryTypeToString(type: Int): String = when (type) {

@@ -39,6 +39,7 @@ class FakeCustomDnsRuleDao(initial: List<CustomDnsRule> = emptyList()) : CustomD
     }
     override suspend fun getRuleCount() = rules.value.count { it.ruleType != RuleType.COMMENT }
     override suspend fun exists(ruleText: String) = rules.value.count { it.rule == ruleText }
+    override suspend fun existsBlockDomain(domain: String) = rules.value.count { it.domain == domain && it.ruleType == RuleType.BLOCK }
 }
 
 class FakeWhitelistDomainDao(initial: List<WhitelistDomain> = emptyList()) : WhitelistDomainDao {
@@ -46,6 +47,7 @@ class FakeWhitelistDomainDao(initial: List<WhitelistDomain> = emptyList()) : Whi
 
     override fun getAll(): Flow<List<WhitelistDomain>> = domains
     override suspend fun getAllDomains() = domains.value.map { it.domain }
+    override suspend fun getEnabledDomains() = domains.value.filter { it.isEnabled }.map { it.domain }
     override suspend fun insert(domain: WhitelistDomain) {
         val stored = if (domain.id == 0) domain.copy(id = (domains.value.maxOfOrNull { it.id } ?: 0) + 1) else domain
         domains.value = domains.value.filterNot { it.id == stored.id } + stored

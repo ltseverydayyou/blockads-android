@@ -37,8 +37,8 @@ android {
         applicationId = "app.pwhs.blockads"
         minSdk = 24
         targetSdk = 36
-        versionCode = 54
-        versionName = "6.8.0"
+        versionCode = 56
+        versionName = "7.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -193,6 +193,7 @@ dependencies {
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.logging)
+    implementation(libs.ktor.client.websockets)
     
     // Go Tunnel backend
     if (tunnelFromFile) {
@@ -237,6 +238,7 @@ dependencies {
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.sentry.android)
 
+    testImplementation("androidx.datastore:datastore-core-okio:${libs.versions.datastorePreferences.get()}")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

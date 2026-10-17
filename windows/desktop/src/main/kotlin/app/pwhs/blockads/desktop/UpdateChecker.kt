@@ -17,7 +17,7 @@ data class WindowsUpdate(
 )
 
 object UpdateChecker {
-    const val currentVersion = "1.4.1"
+    const val currentVersion = "2.0.0"
     private const val releasesUrl = "https://gitlab.com/api/v4/projects/87649496/releases?per_page=100"
     private val json = Json { ignoreUnknownKeys = true }
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()

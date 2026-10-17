@@ -1,6 +1,7 @@
 package blockadswin
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,6 +30,9 @@ func (m *Manager) Status() Status {
 	running := m.running && m.engine != nil && m.engine.IsRunning()
 	starting := m.engine != nil && !m.running
 	startError := m.startError
+	proxy := m.webProxy
+	https := m.settings.HTTPSFilteringEnabled
+	fw := m.settings.FirewallEnabled && m.systemMode
 	paused := m.pausedTrusted
 	filterCount := len(m.filters)
 	ruleCount := len(m.rules)
@@ -38,7 +42,11 @@ func (m *Manager) Status() Status {
 	if checkSSID {
 		ssid = currentSSID()
 	}
-	return Status{Starting: starting, Error: startError, Running: running, PausedTrusted: paused, Stats: m.stats(), FilterCount: filterCount, RuleCount: ruleCount, CurrentSSID: ssid, Admin: isAdmin(), Version: "1.4.1"}
+	web := WebStats{}
+	if proxy != nil {
+		_ = json.Unmarshal([]byte(proxy.StatsJSON()), &web)
+	}
+	return Status{Web: web, WebActive: running && proxy != nil && proxy.IsRunning(), HTTPSActive: running && proxy != nil && proxy.IsRunning() && https, FirewallActive: running && fw, Starting: starting, Error: startError, Running: running, PausedTrusted: paused, Stats: m.stats(), FilterCount: filterCount, RuleCount: ruleCount, CurrentSSID: ssid, Admin: isAdmin(), Version: "2.0.0"}
 }
 
 func (m *Manager) Filters() []FilterList {

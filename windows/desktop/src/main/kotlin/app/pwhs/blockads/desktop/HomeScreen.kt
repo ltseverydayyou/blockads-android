@@ -60,6 +60,7 @@ fun HomeScreen(
     onLogs: () -> Unit,
     onStatistics: () -> Unit,
     onProfiles: () -> Unit,
+    onWeb: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val running = state.status.running
@@ -69,9 +70,11 @@ fun HomeScreen(
     val securityBlocked = state.logs.count { it.blocked && it.blockedBy.contains("security", ignoreCase = true) }.toLong()
     val enabledRules = state.filters.filter { it.enabled }.sumOf { it.ruleCount.toLong() }
     val blockRate = if (total > 0) blocked * 100.0 / total else 0.0
-    val dataSavedKb = blocked * 120L
+    val web = state.status.web
 
-    Column(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
+      HomeAmbientBackground(running, state.status.starting || state.busy, false, Modifier.fillMaxSize())
+      Column(Modifier.fillMaxSize()) {
         TopAppBar(
             navigationIcon = {
                 Row {
@@ -96,7 +99,7 @@ fun HomeScreen(
                 IconButton(onClick = onStatistics) { Icon(BlockAdsIcons.Chart, "Statistics", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) }
                 IconButton(onClick = onLogs) { Icon(BlockAdsIcons.History, "Logs", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         )
 
         Column(
@@ -122,11 +125,7 @@ fun HomeScreen(
                 Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    when (state.settings.routingMode) {
-                        "wireguard" -> "WireGuard Mode"
-                        "root" -> "Root Proxy Mode"
-                        else -> "Local DNS Mode"
-                    },
+                    if (state.status.httpsActive) "DNS + HTTPS filtering" else if (state.settings.webFilteringEnabled) "DNS + Web filtering" else "Local DNS filtering",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.SemiBold,
@@ -153,9 +152,9 @@ fun HomeScreen(
             Spacer(Modifier.height(36.dp))
 
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(Icons.Default.QueryStats, "Total queries", formatCount(total), MaterialTheme.colorScheme.secondary, Modifier.weight(1f).fillMaxHeight())
-                StatCard(Icons.Default.Block, "Blocked queries", formatCount(blocked), DangerRed, Modifier.weight(1f).fillMaxHeight())
-                StatCard(Icons.Default.GppGood, "Security threats", formatCount(securityBlocked), SecurityOrange, Modifier.weight(1f).fillMaxHeight())
+                StatCard(Icons.Default.QueryStats, "DNS queries", formatCount(total), MaterialTheme.colorScheme.secondary, Modifier.weight(1f).fillMaxHeight(), chartData = state.dnsHistory)
+                StatCard(Icons.Default.Block, "Blocked queries", formatCount(blocked), DangerRed, Modifier.weight(1f).fillMaxHeight(), chartData = state.blockHistory)
+                StatCard(Icons.Default.GppGood, "Web requests blocked", formatCount(web.blocked), SecurityOrange, Modifier.weight(1f).fillMaxHeight())
             }
             Spacer(Modifier.height(12.dp))
             Card(
@@ -178,10 +177,14 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(Icons.Default.DataSaverOn, "Data saved", if (dataSavedKb < 1024) "${dataSavedKb} KB" else String.format("%.1f MB", dataSavedKb / 1024.0), MaterialTheme.colorScheme.primary, Modifier.weight(1f).fillMaxHeight())
+                StatCard(Icons.Default.DataSaverOn, "Web traffic received", formatBytes(web.received), MaterialTheme.colorScheme.primary, Modifier.weight(1f).fillMaxHeight(), chartData = state.webHistory)
                 StatCard(Icons.Default.Timer, "DNS provider", state.settings.dnsProviderId.replaceFirstChar { it.uppercase() }, AccentBlue, Modifier.weight(1f).fillMaxHeight())
             }
 
+            Spacer(Modifier.height(16.dp))
+            SectionCard {
+                SettingItem(Icons.Default.GppGood, "Web filtering", if (state.status.httpsActive) "HTTPS, URL rules, cosmetic CSS, and scriptlets are active" else if (state.status.webActive) "HTTP filtering active · Set up HTTPS for encrypted pages" else "Configure page-level ad blocking", onClick = onWeb)
+            }
             val recent = state.logs.filter { it.blocked }.take(5)
             if (recent.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -204,4 +207,12 @@ fun HomeScreen(
             Spacer(Modifier.height(32.dp))
         }
     }
+}
+}
+
+fun formatBytes(value: Long): String = when {
+    value >= 1024 * 1024 * 1024 -> String.format("%.1f GB", value / (1024.0 * 1024 * 1024))
+    value >= 1024 * 1024 -> String.format("%.1f MB", value / (1024.0 * 1024))
+    value >= 1024 -> String.format("%.1f KB", value / 1024.0)
+    else -> "$value B"
 }

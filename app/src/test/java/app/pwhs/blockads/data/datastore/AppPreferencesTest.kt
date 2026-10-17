@@ -72,6 +72,7 @@ class AppPreferencesTest {
             assertFalse(hideFromRecents.first())
             assertTrue(trustedSsids.first().isEmpty())
             assertFalse(pauseOnTrustedEnabled.first())
+            assertFalse(useSystemDnsOnTrustedEnabled.first())
             assertFalse(pausedByTrusted.first())
             assertEquals("", pausedTrustedSsid.first())
             assertTrue(filterHttp3.first())
@@ -98,7 +99,7 @@ class AppPreferencesTest {
             assertEquals(AppPreferences.ROUTING_MODE_DIRECT, routingMode.first())
             assertTrue(wgProfiles.first().isEmpty())
             assertNull(wgActiveProfileId.first())
-            assertFalse(excludeLan.first())
+            assertTrue(excludeLan.first())
             assertFalse(allowAppBypass.first())
         }
     }

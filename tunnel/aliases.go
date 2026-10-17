@@ -3,10 +3,13 @@ package tunnel
 import (
 	"github.com/nqmgaming/blockads-tunnel/internal/bloom"
 	internaldns "github.com/nqmgaming/blockads-tunnel/internal/dns"
+	"github.com/nqmgaming/blockads-tunnel/internal/config"
+	"github.com/nqmgaming/blockads-tunnel/internal/geoip"
 	"github.com/nqmgaming/blockads-tunnel/internal/mitm"
 	"github.com/nqmgaming/blockads-tunnel/internal/packet"
 	"github.com/nqmgaming/blockads-tunnel/internal/safesearch"
 	"github.com/nqmgaming/blockads-tunnel/internal/scriptlet"
+	"github.com/nqmgaming/blockads-tunnel/internal/shadowsocks"
 	"github.com/nqmgaming/blockads-tunnel/internal/trie"
 	"github.com/nqmgaming/blockads-tunnel/internal/wireguard"
 )
@@ -21,6 +24,13 @@ type SafeSearchResult = safesearch.SafeSearchResult
 type SafeSearchAction = safesearch.SafeSearchAction
 type ScriptletRule = scriptlet.Rule
 type scriptletStore = scriptlet.Store
+
+type RulesetMatcher = config.Matcher
+type RulesetConfig = config.Config
+type QuanXMatcher = RulesetMatcher
+type QuanXConfig = RulesetConfig
+
+type GeoIPDatabase = geoip.Database
 
 type CertManager = mitm.CertManager
 type MitmFilter = mitm.MitmFilter
@@ -47,6 +57,7 @@ const (
 	ProtocolDoT   = internaldns.ProtocolDoT
 	ProtocolDoQ   = internaldns.ProtocolDoQ
 	ProtocolODoH  = internaldns.ProtocolODoH
+	ProtocolDoH3  = internaldns.ProtocolDoH3
 
 	ResponseCustomIP = packet.ResponseCustomIP
 	ResponseNXDomain = packet.ResponseNXDomain
@@ -107,3 +118,16 @@ var (
 	newPacketPipe          = packet.NewPacketPipe
 	isKnownPublicDoHIP     = mitm.IsKnownPublicDoHIP
 )
+
+type ShadowsocksClient = shadowsocks.Client
+type ShadowsocksConfig = shadowsocks.Config
+
+// ParseShadowsocksURI parses an Outline / Shadowsocks ss:// URI and returns its JSON configuration.
+func ParseShadowsocksURI(rawURI string) (string, error) {
+	cfg, err := shadowsocks.ParseURI(rawURI)
+	if err != nil {
+		return "", err
+	}
+	return cfg.ToJSON(), nil
+}
+

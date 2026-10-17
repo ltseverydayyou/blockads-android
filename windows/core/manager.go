@@ -21,6 +21,9 @@ const (
 )
 
 type Manager struct {
+	webProxy                                                                           *tunnel.WebProxy
+	appRules                                                                           []AppRule
+	systemMode                                                                         bool
 	healthQueries                                                                      atomic.Int64
 	lifecycleMu                                                                        sync.Mutex
 	filterMu                                                                           sync.Mutex
@@ -44,12 +47,12 @@ type Manager struct {
 
 func defaultSettings() Settings {
 	return Settings{
-		AutoReconnect: true, NetworkSwitchDelaySec: 30,
+		WebFilteringEnabled: true, AutoReconnect: true, NetworkSwitchDelaySec: 30,
 		FilterURL:   "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
 		UpstreamDNS: "", FallbackDNS: "", DNSProtocol: "PLAIN",
 		DoHURL: "", DNSProviderID: "system",
 		ThemeMode: "system", AppLanguage: "system", AutoUpdateEnabled: true,
-		AutoUpdateFrequency: "24h", AutoUpdateWiFiOnly: true, AutoUpdateNotification: "silent",
+		AutoUpdateFrequency: "24h", AutoUpdateWiFiOnly: false, AutoUpdateNotification: "silent",
 		DNSResponseType: "custom_ip", ProtectionLevel: "STANDARD", AccentColor: "green",
 		RecordDNSLogs: true, ShowNavigationLabels: true, RoutingMode: "direct",
 		ActiveProfile: "DEFAULT", ListenPort: 53, MinimizeToTray: true,
@@ -121,6 +124,13 @@ func newManager() (*Manager, error) {
 	m.loadJSON(m.filtersPath, &m.filters)
 	m.loadJSON(m.rulesPath, &m.rules)
 	m.loadJSON(m.logsPath, &m.logs)
+	m.loadJSON(filepath.Join(dataDir, "app_rules.json"), &m.appRules)
+	if err := m.restoreSystemProxy(); err != nil {
+		return nil, err
+	}
+	if err := m.syncFirewall(nil, false); err != nil {
+		return nil, err
+	}
 	if normalizedSystemDNS {
 		_ = m.saveSettings()
 	}
@@ -248,7 +258,23 @@ func (m *Manager) configureEngineWithSettings(e *tunnel.Engine, s Settings) erro
 	e.SetSafeSearch(s.SafeSearchEnabled)
 	e.SetYouTubeRestricted(s.YouTubeRestrictedMode)
 	e.SetSplitDNSZones(s.SplitDNSZones)
-	e.SetFilterHttp3(s.FilterHTTP3)
+	if s.WebFilteringEnabled && !e.IsMitmActive() {
+		dir := filepath.Join(m.dataDir, "web_ca")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		if e.StartStackMitm(dir) == "" {
+			return fmt.Errorf("could not initialize web filtering")
+		}
+		for _, name := range []string{"ca.crt", "ca.key"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				return fmt.Errorf("could not persist the local HTTPS certificate: %w", err)
+			}
+		}
+	}
+	if s.WebFilteringEnabled {
+		configureWebRules(e)
+	}
 	return nil
 }
 
@@ -257,185 +283,4 @@ func (m *Manager) configureEngine(e *tunnel.Engine) error {
 	s := m.settings
 	m.mu.RUnlock()
 	return m.configureEngineWithSettings(e, s)
-}
-
-func (m *Manager) start(useSystemDNS bool) (startErr error) {
-	m.lifecycleMu.Lock()
-	defer m.lifecycleMu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		if startErr != nil {
-			m.startError = startErr.Error()
-		} else {
-			m.startError = ""
-		}
-		m.mu.Unlock()
-	}()
-	m.mu.Lock()
-	if m.running {
-		m.mu.Unlock()
-		return nil
-	}
-	e := tunnel.NewEngine()
-	m.healthQueries.Store(0)
-	m.engine = e
-	m.mu.Unlock()
-	if useSystemDNS {
-		// Recover any physical-adapter DNS settings left behind by legacy
-		// DNS-takeover builds before discovering the real system resolvers.
-		_ = m.restoreDNS()
-	}
-	if err := m.configureEngine(e); err != nil {
-		e.Stop()
-		m.mu.Lock()
-		m.engine = nil
-		m.mu.Unlock()
-		return err
-	}
-	if _, err := m.loadEnabledFilters(false); err != nil {
-		e.Stop()
-		m.mu.Lock()
-		m.engine = nil
-		m.mu.Unlock()
-		return err
-	}
-	var cleanup func() error
-	if useSystemDNS {
-		var err error
-		cleanup, err = startWindowsFullTunnel(e)
-		if err != nil {
-			e.Stop()
-			m.mu.Lock()
-			m.engine = nil
-			m.mu.Unlock()
-			return err
-		}
-	} else {
-		m.mu.RLock()
-		port := m.settings.ListenPort
-		m.mu.RUnlock()
-		if err := e.StartStandalone(port); err != nil {
-			m.mu.Lock()
-			m.engine = nil
-			m.mu.Unlock()
-			return err
-		}
-	}
-	port := 53
-	if !useSystemDNS {
-		port = m.settings.ListenPort
-	}
-	if err := verifyDNS(port); err != nil {
-		if cleanup != nil {
-			_ = cleanup()
-		}
-		e.Stop()
-		m.mu.Lock()
-		m.engine = nil
-		m.mu.Unlock()
-		return err
-	}
-	m.mu.Lock()
-	m.systemTunnelCleanup = cleanup
-	m.running = true
-	m.settings.ProtectionEnabled = true
-	m.pausedTrusted = false
-	m.mu.Unlock()
-	_ = m.saveSettings()
-	return nil
-}
-
-func (m *Manager) stop(restore bool) error {
-	return m.stopInternal(restore, true)
-}
-
-func (m *Manager) shutdown(restore bool) error {
-	return m.stopInternal(restore, false)
-}
-
-func (m *Manager) stopInternal(restore bool, disableProtection bool) error {
-	m.lifecycleMu.Lock()
-	defer m.lifecycleMu.Unlock()
-	m.mu.Lock()
-	e := m.engine
-	cleanup := m.systemTunnelCleanup
-	m.systemTunnelCleanup = nil
-	m.engine = nil
-	m.running = false
-	if disableProtection {
-		m.settings.ProtectionEnabled = false
-	}
-	m.mu.Unlock()
-	var err error
-	if restore {
-		err = m.restoreDNS()
-	}
-	if e != nil {
-		e.Stop()
-	}
-	if cleanup != nil {
-		if cleanupErr := cleanup(); err == nil {
-			err = cleanupErr
-		}
-	}
-	_ = m.saveSettings()
-	return err
-}
-
-func (m *Manager) applySettings(s Settings) error {
-	m.lifecycleMu.Lock()
-	defer m.lifecycleMu.Unlock()
-	if s.NetworkSwitchDelaySec <= 0 {
-		s.NetworkSwitchDelaySec = 30
-	}
-	if s.ListenPort <= 0 {
-		s.ListenPort = 53
-	}
-	if strings.EqualFold(s.DNSProviderID, "system") {
-		s.UpstreamDNS = ""
-		s.FallbackDNS = ""
-		s.DoHURL = ""
-	}
-
-	m.mu.RLock()
-	e := m.engine
-	m.mu.RUnlock()
-	if e != nil {
-		if err := m.configureEngineWithSettings(e, s); err != nil {
-			return err
-		}
-	}
-
-	m.mu.Lock()
-	m.settings = s
-	m.mu.Unlock()
-	if err := m.saveSettings(); err != nil {
-		return err
-	}
-	if e != nil {
-		_, _ = m.loadEnabledFilters(false)
-	}
-	m.startAutoUpdater()
-	return nil
-}
-
-func (m *Manager) stats() Stats {
-	m.mu.RLock()
-	e := m.engine
-	m.mu.RUnlock()
-	if e == nil {
-		return Stats{}
-	}
-	var s Stats
-	_ = json.Unmarshal([]byte(e.GetStats()), &s)
-	health := m.healthQueries.Load()
-	s.TotalQueries = max(0, s.TotalQueries-health)
-	s.BlockedQueries = max(0, s.BlockedQueries-health)
-	return s
-}
-
-func (m *Manager) debugSummary() string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return fmt.Sprintf("running=%v filters=%d rules=%d logs=%d", m.running, len(m.filters), len(m.rules), len(m.logs))
 }

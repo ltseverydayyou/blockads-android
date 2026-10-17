@@ -9,7 +9,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -21,8 +23,6 @@ func (r *Resolver) queryDoH(rawQuery []byte, dohURL string) ([]byte, error) {
 		return nil, fmt.Errorf("DoH URL not configured")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*queryTimeoutDoH)
-	defer cancel()
 	var resp *http.Response
 	var err error
 
@@ -35,13 +35,16 @@ func (r *Resolver) queryDoH(rawQuery []byte, dohURL string) ([]byte, error) {
 		req.Header.Set("Content-Type", "application/dns-message")
 		req.Header.Set("Accept", "application/dns-message")
 
+		ctx, cancel := context.WithTimeout(context.Background(), queryTimeoutDoH)
 		req = req.WithContext(ctx)
 
 		resp, err = r.httpClient.Do(req)
 		if err == nil {
+			defer cancel()
 			break
 		}
 
+		cancel()
 		errStr := err.Error()
 		if strings.Contains(errStr, "EOF") && attempt == 1 {
 			time.Sleep(10 * time.Millisecond)
@@ -75,27 +78,33 @@ func (r *Resolver) queryDoT(rawQuery []byte, server string) ([]byte, error) {
 		port = p
 	}
 
-	dialer := &net.Dialer{Timeout: connectTimeout, Control: protectedControl(r.protectSocketFn)}
-
-	ips, err := r.resolveEndpointHost(host)
-	if err != nil || len(ips) == 0 {
-		return nil, fmt.Errorf("DoT resolve %s: %w", host, err)
-	}
-
-	conn, err := dialer.Dial("tcp", net.JoinHostPort(ips[0], port))
-	if err != nil {
-		return nil, fmt.Errorf("DoT dial: %w", err)
-	}
-
-	if r.protectSocketFn != nil {
-		if tcpConn, ok := conn.(*net.TCPConn); ok {
-			rawConn, err := tcpConn.SyscallConn()
-			if err == nil {
-				rawConn.Control(func(fd uintptr) {
+	dialer := &net.Dialer{
+		Timeout: connectTimeout,
+		Control: func(network, address string, c syscall.RawConn) error {
+			if r.protectSocketFn != nil {
+				return c.Control(func(fd uintptr) {
 					r.protectSocketFn(int(fd))
 				})
 			}
+			return nil
+		},
+	}
+
+	targetIP := host
+	if net.ParseIP(host) == nil {
+		targetIP = resolveBootstrapIP(host, r)
+		if targetIP == "" {
+			ips, err := r.resolveEndpointHost(host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("DoT resolve %s: %w", host, err)
+			}
+			targetIP = ips[0]
 		}
+	}
+
+	conn, err := dialer.Dial("tcp", net.JoinHostPort(targetIP, port))
+	if err != nil {
+		return nil, fmt.Errorf("DoT dial: %w", err)
 	}
 
 	tlsConn := tls.Client(conn, &tls.Config{
@@ -191,12 +200,19 @@ func (r *Resolver) getOrCreateQUICConn(host, port string) (quic.Connection, erro
 		return r.quicConn, nil
 	}
 
-	ips, err := r.resolveEndpointHost(host)
-	if err != nil || len(ips) == 0 {
-		return nil, fmt.Errorf("DoQ resolve %s: %w", host, err)
+	targetIP := host
+	if net.ParseIP(host) == nil {
+		targetIP = resolveBootstrapIP(host, r)
+		if targetIP == "" {
+			ips, err := r.resolveEndpointHost(host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("DoQ resolve %s: %w", host, err)
+			}
+			targetIP = ips[0]
+		}
 	}
 
-	udpAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(ips[0], port))
+	udpAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(targetIP, port))
 	if err != nil {
 		return nil, fmt.Errorf("DoQ resolve UDP: %w", err)
 	}
@@ -267,10 +283,127 @@ func parseDoQURL(url string) (host, port string) {
 
 type protectedDialer struct {
 	protectFn func(fd int) bool
-	resolver  *net.Resolver
+	resolver  *Resolver
 }
 
 func (d *protectedDialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	dialer := &net.Dialer{Timeout: connectTimeout, Control: protectedControl(d.protectFn), Resolver: d.resolver}
-	return dialer.DialContext(ctx, network, addr)
+	dialer := &net.Dialer{
+		Timeout: connectTimeout,
+		Control: func(network, address string, c syscall.RawConn) error {
+			if d.protectFn != nil {
+				return c.Control(func(fd uintptr) {
+					d.protectFn(int(fd))
+				})
+			}
+			return nil
+		},
+	}
+
+	targetAddr := addr
+	host, port, err := net.SplitHostPort(addr)
+	if err == nil {
+		if net.ParseIP(host) == nil {
+			targetIP := resolveBootstrapIP(host, d.resolver)
+			if targetIP == "" && d.resolver != nil {
+				ips, err := d.resolver.resolveEndpointHost(host)
+				if err != nil {
+					return nil, err
+				}
+				if len(ips) == 0 {
+					return nil, fmt.Errorf("no bootstrap address for %s", host)
+				}
+				targetIP = ips[0]
+			}
+			if targetIP != "" {
+				targetAddr = net.JoinHostPort(targetIP, port)
+			}
+		}
+	}
+
+	return dialer.DialContext(ctx, network, targetAddr)
+}
+
+func resolveBootstrapIP(host string, r *Resolver) string {
+	if r != nil {
+		r.mu.RLock()
+		primary := r.primaryServer
+		dohURL := r.dohURL
+		r.mu.RUnlock()
+		if net.ParseIP(primary) != nil && dohURL != "" {
+			if u, err := url.Parse(dohURL); err == nil && strings.EqualFold(u.Hostname(), host) {
+				return primary
+			}
+		}
+	}
+	switch strings.ToLower(host) {
+	case "cloudflare-dns.com", "one.one.one.one", "1dot1dot1dot1.cloudflare-dns.com", "family.cloudflare-dns.com", "odoh.cloudflare-dns.com":
+		return "1.1.1.1"
+	case "dns.google":
+		return "8.8.8.8"
+	case "dns.quad9.net":
+		return "9.9.9.9"
+	case "dns.adguard-dns.com", "dns.adguard.com":
+		return "94.140.14.14"
+	case "doh.opendns.com", "dns.opendns.com":
+		return "208.67.222.222"
+	case "doh.familyshield.opendns.com":
+		return "208.67.222.123"
+	}
+	return ""
+}
+
+// queryDoH3 sends a DNS query via DNS-over-HTTP/3 (RFC 9114 / RFC 8484 over HTTP/3).
+func (r *Resolver) queryDoH3(rawQuery []byte, dohURL string) ([]byte, error) {
+	if dohURL == "" {
+		return nil, fmt.Errorf("DoH3 URL not configured")
+	}
+
+	targetURL := dohURL
+	if strings.HasPrefix(strings.ToLower(targetURL), "h3://") {
+		targetURL = "https://" + targetURL[5:]
+	}
+
+	var resp *http.Response
+	var err error
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		req, reqErr := http.NewRequest("POST", targetURL, bytes.NewReader(rawQuery))
+		if reqErr != nil {
+			return nil, fmt.Errorf("DoH3 request: %w", reqErr)
+		}
+		req.Header.Set("Content-Type", "application/dns-message")
+		req.Header.Set("Accept", "application/dns-message")
+
+		ctx, cancel := context.WithTimeout(context.Background(), queryTimeoutDoH)
+		req = req.WithContext(ctx)
+
+		resp, err = r.h3Client.Do(req)
+		if err == nil {
+			defer cancel()
+			break
+		}
+
+		cancel()
+		if attempt == 1 {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		// If DoH3 fails (e.g. server doesn't support H3 or UDP blocked), fallback to HTTP/2 DoH
+		return r.queryDoH(rawQuery, targetURL)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 403 {
+		return nil, fmt.Errorf("DoH3 rate limited (403)")
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("DoH3 status %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 65535))
+	if err != nil {
+		return nil, fmt.Errorf("DoH3 read: %w", err)
+	}
+
+	return body, nil
 }

@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "app.pwhs.blockads"
-version = "1.4.1"
+version = "2.0.0"
 
 kotlin {
     jvmToolchain(21)
@@ -31,7 +31,7 @@ compose.desktop {
             modules("java.net.http")
             targetFormats(TargetFormat.Exe)
             packageName = "BlockAds"
-            packageVersion = "1.4.1"
+            packageVersion = "2.0.0"
             description = "BlockAds for Windows"
             vendor = "BlockAds"
             windows {

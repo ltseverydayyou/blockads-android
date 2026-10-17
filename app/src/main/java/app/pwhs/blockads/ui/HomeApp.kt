@@ -18,16 +18,19 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,7 +41,6 @@ import app.pwhs.blockads.data.datastore.AppPreferences
 import app.pwhs.blockads.ui.about.AboutScreen
 import app.pwhs.blockads.ui.appearance.AppearanceScreen
 import app.pwhs.blockads.ui.appmanagement.AppManagementScreen
-import app.pwhs.blockads.ui.customrules.CustomRulesScreen
 import app.pwhs.blockads.ui.data.AboutKey
 import app.pwhs.blockads.ui.data.AppManagementKey
 import app.pwhs.blockads.ui.data.AppearanceKey
@@ -48,7 +50,6 @@ import app.pwhs.blockads.ui.browser.elementrules.ElementRulesScreen
 import app.pwhs.blockads.ui.data.BottomBarScreen
 import app.pwhs.blockads.ui.data.BrowserKey
 import app.pwhs.blockads.ui.data.ElementRulesKey
-import app.pwhs.blockads.ui.data.CustomRuleKey
 import app.pwhs.blockads.ui.data.DnsProviderKey
 import app.pwhs.blockads.ui.data.DomainRulesKey
 import app.pwhs.blockads.ui.data.FilterDetailKey
@@ -57,14 +58,16 @@ import app.pwhs.blockads.ui.data.FireWallKey
 import app.pwhs.blockads.ui.data.HomeKey
 import app.pwhs.blockads.ui.data.HttpsFilteringKey
 import app.pwhs.blockads.ui.data.CertInstallationWizardKey
+import app.pwhs.blockads.ui.data.GeoIpKey
 import app.pwhs.blockads.ui.httpsfiltering.wizard.CertInstallationWizardScreen
+import app.pwhs.blockads.ui.settings.geoip.GeoIpScreen
 import app.pwhs.blockads.ui.data.LogsKey
 import app.pwhs.blockads.ui.data.ProfileKey
 import app.pwhs.blockads.ui.data.SettingsKey
 import app.pwhs.blockads.ui.data.StatisticsKey
-import app.pwhs.blockads.ui.data.WhiteListAppKey
 import app.pwhs.blockads.ui.data.TrustedNetworksKey
 import app.pwhs.blockads.ui.data.WireGuardEditKey
+import app.pwhs.blockads.ui.data.ProxyVpnKey
 import app.pwhs.blockads.ui.data.WireGuardImportKey
 import app.pwhs.blockads.ui.dnsprovider.DnsProviderScreen
 import app.pwhs.blockads.ui.domainrules.DomainRulesScreen
@@ -72,14 +75,14 @@ import app.pwhs.blockads.ui.filter.FilterSetupScreen
 import app.pwhs.blockads.ui.filter.detail.FilterDetailScreen
 import app.pwhs.blockads.ui.firewall.FirewallScreen
 import app.pwhs.blockads.ui.home.HomeScreen
+import app.pwhs.blockads.ui.home.component.HomeFeatureTipType
 import app.pwhs.blockads.ui.httpsfiltering.HttpsFilteringScreen
 import app.pwhs.blockads.ui.logs.LogsScreen
-import app.pwhs.blockads.ui.profile.ProfileScreen
+import app.pwhs.blockads.ui.config.ConfigScreen
 import app.pwhs.blockads.ui.settings.SettingsScreen
 import app.pwhs.blockads.ui.statistics.StatisticsScreen
-import app.pwhs.blockads.ui.whitelist.AppWhitelistScreen
 import app.pwhs.blockads.ui.wireguard.WireGuardEditScreen
-import app.pwhs.blockads.ui.wireguard.WireGuardImportScreen
+import app.pwhs.blockads.ui.proxyvpn.ProxyVpnScreen
 import org.koin.compose.koinInject
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
@@ -130,56 +133,64 @@ fun HomeApp(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (!showBottomBar) return@Scaffold
-            NavigationBar(
-                windowInsets = WindowInsets.navigationBars,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = LocalDensity.current.density,
+                    fontScale = 1f
+                )
             ) {
-                bottomBarScreens.forEach { screen ->
-                    NavigationBarItem(
-                        selected = currentBackStack == when (screen) {
-                            BottomBarScreen.Home -> homeStack
-                            BottomBarScreen.FilterSetup -> filterStack
-                            BottomBarScreen.Firewall -> firewallStack
-                            BottomBarScreen.DomainRule -> domainRuleStack
-                            BottomBarScreen.Settings -> settingsStack
-                        },
-                        onClick = {
-                            currentTab = screen
-                        },
-                        icon = {
-                            if (screen == BottomBarScreen.Firewall && firewallEnabled) {
-                                app.pwhs.blockads.ui.component.BurningFireIcon(
-                                    contentDescription = stringResource(screen.labelRes)
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(screen.icon),
-                                    contentDescription = stringResource(screen.labelRes),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        },
-                        label = if (showBottomNavLabels) {
-                            {
-                                Text(
-                                    text = stringResource(screen.labelRes),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = LocalTextStyle.current.copy(
-                                        fontSize = 12.sp
+                NavigationBar(
+                    windowInsets = WindowInsets.navigationBars,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) {
+                    bottomBarScreens.forEach { screen ->
+                        NavigationBarItem(
+                            selected = currentBackStack == when (screen) {
+                                BottomBarScreen.Home -> homeStack
+                                BottomBarScreen.FilterSetup -> filterStack
+                                BottomBarScreen.Firewall -> firewallStack
+                                BottomBarScreen.DomainRule -> domainRuleStack
+                                BottomBarScreen.Settings -> settingsStack
+                            },
+                            onClick = {
+                                currentTab = screen
+                            },
+                            icon = {
+                                if (screen == BottomBarScreen.Firewall && firewallEnabled) {
+                                    app.pwhs.blockads.ui.component.BurningFireIcon(
+                                        contentDescription = stringResource(screen.labelRes)
                                     )
-                                )
-                            }
-                        } else null,
-                        alwaysShowLabel = showBottomNavLabels,
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                } else {
+                                    Icon(
+                                        painter = painterResource(screen.icon),
+                                        contentDescription = stringResource(screen.labelRes),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            },
+                            label = if (showBottomNavLabels) {
+                                {
+                                    Text(
+                                        text = stringResource(screen.labelRes),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = LocalTextStyle.current.copy(
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = (-0.2).sp
+                                        )
+                                    )
+                                }
+                            } else null,
+                            alwaysShowLabel = showBottomNavLabels,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -222,6 +233,15 @@ fun HomeApp(
                         },
                         onNavigateToBrowser = { url ->
                             context.startActivity(BrowserActivity.createIntent(context, url))
+                        },
+                        onNavigateToFeature = { featureType ->
+                            showBottomBar = false
+                            when (featureType) {
+                                HomeFeatureTipType.APP_MANAGEMENT -> homeStack.add(AppManagementKey)
+                                HomeFeatureTipType.TRUSTED_NETWORKS -> homeStack.add(TrustedNetworksKey)
+                                HomeFeatureTipType.HTTPS_FILTERING -> homeStack.add(HttpsFilteringKey)
+                                HomeFeatureTipType.WIREGUARD -> homeStack.add(WireGuardImportKey)
+                            }
                         }
                     )
                 }
@@ -230,10 +250,6 @@ fun HomeApp(
                         onNavigateToFilterDetail = { filterId ->
                             showBottomBar = false
                             filterStack.add(FilterDetailKey(filterId))
-                        },
-                        onNavigateToCustomRules = {
-                            showBottomBar = false
-                            filterStack.add(CustomRuleKey)
                         }
                     )
                 }
@@ -257,13 +273,6 @@ fun HomeApp(
                             showBottomBar = false
                             settingsStack.add(AppManagementKey)
                         },
-                        onNavigateToFilterSetup = {
-                            currentTab = BottomBarScreen.FilterSetup
-                        },
-                        onNavigateToWhitelistApps = {
-                            showBottomBar = false
-                            settingsStack.add(WhiteListAppKey)
-                        },
                         onNavigateToTrustedNetworks = {
                             showBottomBar = false
                             settingsStack.add(TrustedNetworksKey)
@@ -279,6 +288,10 @@ fun HomeApp(
                         onNavigateToDNSProvider = {
                             showBottomBar = false
                             settingsStack.add(DnsProviderKey)
+                        },
+                        onNavigateToGeoIp = {
+                            showBottomBar = false
+                            settingsStack.add(GeoIpKey)
                         }
                     )
                 }
@@ -303,7 +316,7 @@ fun HomeApp(
                     )
                 }
                 entry<ProfileKey> {
-                    ProfileScreen(
+                    ConfigScreen(
                         onNavigateBack = {
                             safePop(homeStack)
                         }
@@ -312,13 +325,6 @@ fun HomeApp(
                 entry<FilterDetailKey> {
                     FilterDetailScreen(
                         filterId = it.filterId,
-                        onNavigateBack = {
-                            safePop(filterStack)
-                        }
-                    )
-                }
-                entry<CustomRuleKey> {
-                    CustomRulesScreen(
                         onNavigateBack = {
                             safePop(filterStack)
                         }
@@ -341,38 +347,41 @@ fun HomeApp(
                 entry<AppManagementKey> {
                     AppManagementScreen(
                         onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         }
                     )
                 }
                 entry<DnsProviderKey> {
                     DnsProviderScreen(
                         onNavigateBack = {
-                            safePop(settingsStack)
-                        }
-                    )
-                }
-                entry<WhiteListAppKey> {
-                    AppWhitelistScreen(
-                        onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         }
                     )
                 }
                 entry<TrustedNetworksKey> {
                     app.pwhs.blockads.ui.trustednetworks.TrustedNetworksScreen(
                         onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         }
                     )
                 }
-                entry<WireGuardImportKey> {
-                    WireGuardImportScreen(
+                entry<ProxyVpnKey> {
+                    ProxyVpnScreen(
                         onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         },
                         onEditProfile = { profileId ->
-                            settingsStack.add(WireGuardEditKey(profileId))
+                            currentBackStack.add(WireGuardEditKey(profileId))
+                        },
+                    )
+                }
+                entry<WireGuardImportKey> {
+                    ProxyVpnScreen(
+                        onNavigateBack = {
+                            safePop(currentBackStack)
+                        },
+                        onEditProfile = { profileId ->
+                            currentBackStack.add(WireGuardEditKey(profileId))
                         },
                     )
                 }
@@ -380,24 +389,24 @@ fun HomeApp(
                     WireGuardEditScreen(
                         profileId = key.profileId,
                         onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         },
                     )
                 }
                 entry<HttpsFilteringKey> {
                     HttpsFilteringScreen(
                         onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         },
                         onNavigateToWizard = {
-                            settingsStack.add(CertInstallationWizardKey)
+                            currentBackStack.add(CertInstallationWizardKey)
                         }
                     )
                 }
                 entry<CertInstallationWizardKey> {
                     CertInstallationWizardScreen(
                         onNavigateBack = {
-                            safePop(settingsStack)
+                            safePop(currentBackStack)
                         }
                     )
                 }
@@ -414,6 +423,13 @@ fun HomeApp(
                 }
                 entry<ElementRulesKey> {
                     ElementRulesScreen(
+                        onNavigateBack = {
+                            safePop(currentBackStack)
+                        }
+                    )
+                }
+                entry<GeoIpKey> {
+                    GeoIpScreen(
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }

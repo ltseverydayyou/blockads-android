@@ -43,6 +43,7 @@ class DnsProviderViewModelTest {
     private val doh = MutableStateFlow("")
     private val odohRelay = MutableStateFlow("")
     private val blockDoh = MutableStateFlow(false)
+    private val blockWebRtc = MutableStateFlow(false)
 
     private val appPrefs: AppPreferences = mockk(relaxed = true) {
         every { dnsProviderId } returns providerId
@@ -52,6 +53,7 @@ class DnsProviderViewModelTest {
         every { dohUrl } returns doh
         every { odohRelayUrl } returns odohRelay
         every { blockDohBypass } returns blockDoh
+        every { blockWebRtcLeak } returns blockWebRtc
         coEvery { setDnsProviderId(any()) } coAnswers { providerId.value = firstArg() }
         coEvery { setUpstreamDns(any()) } coAnswers { upstream.value = firstArg() }
         coEvery { setFallbackDns(any()) } coAnswers { fallback.value = firstArg() }
@@ -59,6 +61,7 @@ class DnsProviderViewModelTest {
         coEvery { setDohUrl(any()) } coAnswers { doh.value = firstArg() }
         coEvery { setOdohRelayUrl(any()) } coAnswers { odohRelay.value = firstArg() }
         coEvery { setBlockDohBypass(any()) } coAnswers { blockDoh.value = firstArg() }
+        coEvery { setBlockWebRtcLeak(any()) } coAnswers { blockWebRtc.value = firstArg() }
     }
     private val vm by lazy { DnsProviderViewModel(appPrefs, mockk<Application>(relaxed = true)) }
 
@@ -120,9 +123,14 @@ class DnsProviderViewModelTest {
         assertEquals(DnsProtocol.DOQ, protocol.value)
         assertEquals("quic://dns.quad9.net", doh.value)
 
-        vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.OPENDNS))
+        vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.SYSTEM))
         assertEquals(DnsProtocol.PLAIN, protocol.value)
+        assertEquals("0.0.0.0", upstream.value)
+
+        vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.OPENDNS))
+        assertEquals(DnsProtocol.DOH, protocol.value)
         assertEquals("208.67.222.222", upstream.value)
+        assertEquals("https://doh.opendns.com/dns-query", doh.value)
     }
 
     @Test
@@ -134,14 +142,32 @@ class DnsProviderViewModelTest {
 
         fallback.value = DnsProviders.QUAD9.ipAddress
         vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.QUAD9_DOQ))
-        assertEquals(DnsProviders.ADGUARD.ipAddress, fallback.value)
+        assertEquals("149.112.112.112", fallback.value)
 
+        fallback.value = DnsProviders.ADGUARD.ipAddress
         vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.ADGUARD))
-        assertEquals(DnsProviders.QUAD9.ipAddress, fallback.value)
+        assertEquals("94.140.14.15", fallback.value)
 
-        fallback.value = DnsProviders.MULLVAD.ipAddress
-        vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.MULLVAD))
-        assertEquals("first other privacy provider", DnsProviders.ADGUARD.ipAddress, fallback.value)
+        fallback.value = DnsProviders.DNSBUNKER.ipAddress
+        vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.DNSBUNKER))
+        assertEquals("185.250.250.62", fallback.value)
+    }
+
+    @Test
+    fun `saving a blank fallback persists empty string and disables fallback`() = runTest {
+        hot()
+        fallback.value = "1.1.1.1"
+        vm.onIntent(DnsProviderUiIntent.SaveFallbackDns("   "))
+        assertEquals("", fallback.value)
+        verify { ServiceController.requestRestart(any()) }
+    }
+
+    @Test
+    fun `selecting a provider when fallback is blank keeps it blank`() = runTest {
+        hot()
+        fallback.value = ""
+        vm.onIntent(DnsProviderUiIntent.SelectProvider(DnsProviders.QUAD9))
+        assertEquals("", fallback.value)
     }
 
     @Test
@@ -201,10 +227,18 @@ class DnsProviderViewModelTest {
         assertEquals(DnsProtocol.DOT, protocol.value)
         assertEquals("dot.example", upstream.value)
 
+        vm.onIntent(DnsProviderUiIntent.SaveCustomDns(DnsProtocol.DOH3, "h3://dns.google/dns-query"))
+        assertEquals(DnsProtocol.DOH3, protocol.value)
+        assertEquals("h3://dns.google/dns-query", doh.value)
+
+        vm.onIntent(DnsProviderUiIntent.SaveCustomDns(DnsProtocol.DOH, "sdns://AgMAAAAAAAAABzEuMS4xLjEAEmNsb3VkZmxhcmUtZG5zLmNvbQovZG5zLXF1ZXJ5"))
+        assertEquals(DnsProtocol.DOH, protocol.value)
+        assertEquals("https://cloudflare-dns.com/dns-query", doh.value)
+
         vm.onIntent(DnsProviderUiIntent.SaveCustomDns(DnsProtocol.PLAIN, "8.8.4.4"))
         assertEquals(DnsProtocol.PLAIN, protocol.value)
         assertEquals("8.8.4.4", upstream.value)
-        verify(atLeast = 5) { ServiceController.requestRestart(any()) }
+        verify(atLeast = 7) { ServiceController.requestRestart(any()) }
     }
 
     @Test
@@ -252,5 +286,12 @@ class DnsProviderViewModelTest {
         hot()
         vm.onIntent(DnsProviderUiIntent.ToggleBlockDohBypass(true))
         coVerify { appPrefs.setBlockDohBypass(true) }
+    }
+
+    @Test
+    fun `WebRTC leak blocking persists`() = runTest {
+        hot()
+        vm.onIntent(DnsProviderUiIntent.ToggleBlockWebRtcLeak(true))
+        coVerify { appPrefs.setBlockWebRtcLeak(true) }
     }
 }

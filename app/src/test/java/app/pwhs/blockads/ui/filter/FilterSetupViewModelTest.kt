@@ -3,9 +3,10 @@ package app.pwhs.blockads.ui.filter
 import android.app.Application
 import app.cash.turbine.test
 import app.pwhs.blockads.R
+import app.pwhs.blockads.data.datastore.AppPreferences
+import app.pwhs.blockads.data.datastore.prefs.FilterPreferences
 import app.pwhs.blockads.data.dao.FilterListDao
 import app.pwhs.blockads.data.entities.FilterList
-import app.pwhs.blockads.data.entities.ProfileManager
 import app.pwhs.blockads.data.repository.CustomFilterManager
 import app.pwhs.blockads.data.repository.FilterListRepository
 import app.pwhs.blockads.service.ServiceController
@@ -46,13 +47,14 @@ class FilterSetupViewModelTest {
     private val repo: FilterListRepository = mockk(relaxed = true)
     private val dao: FilterListDao = mockk(relaxed = true) { every { getAll() } returns lists }
     private val customFilters: CustomFilterManager = mockk(relaxed = true)
-    private val profileManager: ProfileManager = mockk(relaxed = true)
-    private val vm by lazy { FilterSetupViewModel(repo, dao, customFilters, profileManager, mockk<Application>(relaxed = true)) }
+    private val vm by lazy { FilterSetupViewModel(repo, dao, customFilters, mockk<Application>(relaxed = true)) }
 
     @Before
     fun setUp() {
         mockkObject(ServiceController)
         every { ServiceController.requestRestart(any()) } just Runs
+        coEvery { dao.getByUrl(any()) } returns null
+        coEvery { dao.getByOriginalUrl(any()) } returns null
     }
 
     @After
@@ -77,11 +79,10 @@ class FilterSetupViewModelTest {
     }
 
     @Test
-    fun `toggling saves the active profile, reloads and restarts`() {
+    fun `toggling saves the filter state, reloads and restarts`() {
         vm.toggleFilterList(lists.value[0])
         coVerifyOrder {
             dao.setEnabled(1, false)
-            profileManager.saveActiveProfileFilterUrls()
             repo.loadAllEnabledFilters()
         }
         verify { ServiceController.requestRestart(any()) }
@@ -94,13 +95,13 @@ class FilterSetupViewModelTest {
             vm.addFilterList("x", "  https://mine  ")
             assertEquals(UiEvent.ToastRes(R.string.filter_error_duplicate_url), awaitItem())
         }
-        coVerify(exactly = 0) { customFilters.addCustomFilter(any(), any()) }
+        coVerify(exactly = 0) { customFilters.addCustomFilter(any<List<String>>(), any(), any()) }
     }
 
     @Test
     fun `adding a remote filter saves the profile, reloads and signals success`() = runTest {
         coEvery { dao.getByUrl(any()) } returns null
-        coEvery { customFilters.addCustomFilter("https://new", "New") } returns Result.success(FilterList(name = "New", url = "https://new"))
+        coEvery { customFilters.addCustomFilter(listOf("https://new"), "New", any()) } returns Result.success(FilterList(name = "New", url = "https://new"))
         vm.filterAddedEvent.test {
             vm.events.test {
                 vm.addFilterList(" New ", " https://new ")
@@ -109,7 +110,6 @@ class FilterSetupViewModelTest {
             awaitItem()
         }
         assertFalse(vm.isAddingCustomFilter.value)
-        coVerify { profileManager.saveActiveProfileFilterUrls() }
         coVerify { repo.loadAllEnabledFilters() }
         verify { ServiceController.requestRestart(any()) }
     }
@@ -117,12 +117,11 @@ class FilterSetupViewModelTest {
     @Test
     fun `a failed remote add reports failure and changes nothing`() = runTest {
         coEvery { dao.getByUrl(any()) } returns null
-        coEvery { customFilters.addCustomFilter(any(), any()) } returns Result.failure(RuntimeException("404"))
+        coEvery { customFilters.addCustomFilter(any<List<String>>(), any(), any()) } returns Result.failure(RuntimeException("404"))
         vm.events.test {
             vm.addFilterList("n", "https://bad")
             assertEquals(UiEvent.ToastRes(R.string.filter_update_failed), awaitItem())
         }
-        coVerify(exactly = 0) { profileManager.saveActiveProfileFilterUrls() }
         assertFalse(vm.isAddingCustomFilter.value)
     }
 
@@ -137,7 +136,7 @@ class FilterSetupViewModelTest {
             awaitItem()
         }
         coVerify { customFilters.enqueueLocalCompile("https://local", "Local") }
-        coVerify(exactly = 0) { customFilters.addCustomFilter(any(), any()) }
+        coVerify(exactly = 0) { customFilters.addCustomFilter(any<List<String>>(), any()) }
     }
 
     @Test
@@ -147,11 +146,10 @@ class FilterSetupViewModelTest {
     }
 
     @Test
-    fun `deleting a custom list cleans up, saves the profile, reloads and restarts`() {
+    fun `deleting a custom list cleans up, reloads and restarts`() {
         vm.deleteFilterList(lists.value[1])
         coVerifyOrder {
             customFilters.deleteCustomFilter(lists.value[1])
-            profileManager.saveActiveProfileFilterUrls()
             repo.loadAllEnabledFilters()
         }
         verify { ServiceController.requestRestart(any()) }
@@ -229,5 +227,17 @@ class FilterSetupViewModelTest {
             vm.updateAllFilters()
             assertEquals(UiEvent.ToastRes(R.string.filter_updated, listOf(5)), awaitItem())
         }
+    }
+
+    @Test
+    fun `toggleStarredFilter calls appPreferences filter toggleStarredFilter`() = runTest {
+        val filterPrefs: FilterPreferences = mockk(relaxed = true)
+        val appPrefs: AppPreferences = mockk {
+            every { filter } returns filterPrefs
+        }
+        val testVm = FilterSetupViewModel(repo, dao, customFilters, mockk<Application>(relaxed = true), appPrefs)
+        val filter = FilterList(id = 1, name = "Test", url = "https://example.com/filter.txt")
+        testVm.toggleStarredFilter(filter)
+        coVerify(exactly = 1) { filterPrefs.toggleStarredFilter("https://example.com/filter.txt") }
     }
 }

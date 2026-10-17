@@ -60,6 +60,11 @@ func TestDNSProtectionFiltersAndRestoresAllTransports(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Stop(false)
+	for _, name := range []string{"ca.crt", "ca.key"} {
+		if _, err := os.Stat(filepath.Join(dir, "web_ca", name)); err != nil {
+			t.Fatal("web certificate was not persisted:", err)
+		}
+	}
 	if stats := m.Stats(); stats.TotalQueries != 0 || stats.BlockedQueries != 0 {
 		t.Fatalf("health probes appeared in user statistics with logging disabled: %+v", stats)
 	}
@@ -113,7 +118,7 @@ func TestStartupDoesNotReportProtectedOnPortConflict(t *testing.T) {
 	}
 	defer listener.Close()
 	dir := t.TempDir()
-	m := &Manager{settings: defaultSettings(), settingsPath: filepath.Join(dir, "settings.json"), filtersPath: filepath.Join(dir, "filters.json")}
+	m := &Manager{dataDir: dir, settings: defaultSettings(), settingsPath: filepath.Join(dir, "settings.json"), filtersPath: filepath.Join(dir, "filters.json")}
 	m.settings.DNSProviderID = "custom"
 	m.settings.UpstreamDNS = "127.0.0.1:9"
 	m.settings.ListenPort = listener.Addr().(*net.TCPAddr).Port

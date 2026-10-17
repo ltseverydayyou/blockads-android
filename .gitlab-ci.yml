@@ -5,14 +5,16 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "web"'
 
 variables:
-  RELEASE_TAG: windows-v1.4.1
-  RELEASE_TITLE: BlockAds for Windows v1.4.1
+  RELEASE_TAG: windows-v2.0.0
+  RELEASE_TITLE: BlockAds for Windows v2.0.0
   RELEASE_PACKAGE: blockads-windows
   RELEASE_NOTES: >-
-    Windows v1.4.1 moves installer, portable downloads, and update checks to GitLab.
-    Includes the Windows v1.4 filtering, DNS health checks, reconnect handling, and saved-data migration.
-    Back up %LOCALAPPDATA%/BlockAds before upgrading from v1.3.1 or older,
-    or run the portable app once to migrate saved data. SHA-256 checksums accompany both downloads.
+    Windows v2.0.0 follows upstream Android v7.0.0 and its current Material 3 interface.
+    Adds local HTTP/HTTPS URL filtering, cosmetic CSS, scriptlets, Windows executable firewall rules,
+    and per-app web-filter bypass. HTTPS filtering requires installing this PC's local certificate
+    from the Web filtering screen. Includes native proxy backup/recovery and measured traffic statistics.
+    Apps that ignore the Windows proxy or system DNS can bypass parts of protection.
+    SHA-256 checksums accompany both downloads.
 
 build-windows:
   stage: build
@@ -27,8 +29,8 @@ build-windows:
     - powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-gitlab.ps1
   artifacts:
     paths:
-      - windows/dist/BlockAds-Windows-Setup-v1.4.1.exe
-      - windows/dist/BlockAds-Windows-Portable-v1.4.1.zip
+      - windows/dist/BlockAds-Windows-Setup-v2.0.0.exe
+      - windows/dist/BlockAds-Windows-Portable-v2.0.0.zip
     expire_in: 7 days
 
 publish-windows:

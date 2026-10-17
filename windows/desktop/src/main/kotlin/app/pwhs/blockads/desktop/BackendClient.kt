@@ -20,7 +20,7 @@ class BackendException(message: String) : RuntimeException(message)
 
 object BackendClient {
     private const val base = "http://127.0.0.1:8754"
-    private const val expectedCoreVersion = "1.4.1"
+    private const val expectedCoreVersion = "2.0.0"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
     private var startedProcess: Process? = null
@@ -43,10 +43,6 @@ object BackendClient {
         BackendClient::class.java.getResourceAsStream("/backend/BlockAdsCore.exe")?.use { input ->
             exe.outputStream().use { input.copyTo(it) }
         } ?: throw BackendException("Bundled BlockAdsCore.exe is missing")
-        val wintun = File(runtimeDir, "wintun.dll")
-        BackendClient::class.java.getResourceAsStream("/backend/wintun.dll")?.use { input ->
-            wintun.outputStream().use { input.copyTo(it) }
-        } ?: throw BackendException("Bundled wintun.dll is missing")
 
         val log = File(runtimeDir, "core.log")
         val launcher = ProcessBuilder(exe.absolutePath)
@@ -82,8 +78,14 @@ object BackendClient {
         json.decodeFromString<Settings>(file.readText())
     }.getOrNull()
 
+    private fun HttpRequest.Builder.withToken(): HttpRequest.Builder {
+        val token = runCatching { File(System.getenv("LOCALAPPDATA") ?: ".", "BlockAdsData/api.token").readText().trim() }.getOrNull()
+        if (!token.isNullOrBlank()) header("Authorization", "Bearer $token")
+        return this
+    }
+
     private fun statusSync(): Status? = try {
-        val request = HttpRequest.newBuilder(URI("$base/status")).timeout(Duration.ofSeconds(1)).GET().build()
+        val request = HttpRequest.newBuilder(URI("$base/status")).withToken().timeout(Duration.ofSeconds(1)).GET().build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (response.statusCode() in 200..299) json.decodeFromString<Status>(response.body()) else null
     } catch (_: Exception) { null }
@@ -94,7 +96,7 @@ object BackendClient {
     } catch (_: Exception) { false }
 
     private fun requestShutdown(): Boolean = try {
-        val request = HttpRequest.newBuilder(URI("$base/shutdown"))
+        val request = HttpRequest.newBuilder(URI("$base/shutdown")).withToken()
             .timeout(Duration.ofSeconds(1))
             .POST(HttpRequest.BodyPublishers.noBody())
             .build()
@@ -119,7 +121,7 @@ object BackendClient {
         request(method, path, json.encodeToString(serializer<B>(), body))
 
     private suspend inline fun <reified T> request(method: String, path: String, body: String?): T = withContext(Dispatchers.IO) {
-        val builder = HttpRequest.newBuilder(URI("$base$path"))
+        val builder = HttpRequest.newBuilder(URI("$base$path")).withToken()
             .timeout(Duration.ofSeconds(90))
             .header("Accept", "application/json")
         if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody())
@@ -131,6 +133,8 @@ object BackendClient {
         }
         json.decodeFromString(serializer<T>(), response.body())
     }
+
+    suspend fun shutdown() = withContext(Dispatchers.IO) { requestShutdown() }
 
     suspend fun status(): Status = get("/status")
     suspend fun settings(): Settings = get("/settings")
@@ -152,6 +156,12 @@ object BackendClient {
     suspend fun deleteRule(id: Long): List<Rule> = delete("/rules/$id")
     suspend fun logs(): List<LogEntry> = get("/logs")
     suspend fun clearLogs(): List<LogEntry> = delete("/logs")
+
+    suspend fun apps(): List<AppRule> = get("/apps")
+    suspend fun saveApp(rule: AppRule): List<AppRule> = send("PUT", "/apps", rule)
+    suspend fun deleteApp(rule: AppRule): List<AppRule> = delete("/apps/${enc(rule.id)}")
+    suspend fun certificate(): CertificateInfo = get("/web/certificate")
+    suspend fun trustCertificate(trust: Boolean): CertificateInfo = send("PUT", "/web/certificate", mapOf("enabled" to trust))
 
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20")
 }

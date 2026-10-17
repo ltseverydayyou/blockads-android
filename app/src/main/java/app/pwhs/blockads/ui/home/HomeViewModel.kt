@@ -2,60 +2,71 @@ package app.pwhs.blockads.ui.home
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pwhs.blockads.R
+import app.pwhs.blockads.data.dao.ConfigDao
+import app.pwhs.blockads.data.dao.CustomDnsRuleDao
 import app.pwhs.blockads.data.dao.DnsLogDao
 import app.pwhs.blockads.data.dao.FilterListDao
-import app.pwhs.blockads.data.dao.ProtectionProfileDao
+import app.pwhs.blockads.data.dao.WhitelistDomainDao
+import app.pwhs.blockads.data.datastore.AppPreferences
+import app.pwhs.blockads.data.entities.ConfigProfile
 import app.pwhs.blockads.data.entities.DailyStat
 import app.pwhs.blockads.data.entities.DnsLogEntry
 import app.pwhs.blockads.data.entities.FilterList
 import app.pwhs.blockads.data.entities.HourlyStat
-import app.pwhs.blockads.data.entities.ProtectionProfile
+import app.pwhs.blockads.data.entities.ShadowsocksProfile
 import app.pwhs.blockads.data.entities.TopBlockedDomain
+import app.pwhs.blockads.data.entities.WhitelistDomain
+import app.pwhs.blockads.data.entities.WireGuardProfile
+import app.pwhs.blockads.data.network.NetworkSpeed
+import app.pwhs.blockads.data.network.NetworkSpeedMonitor
 import app.pwhs.blockads.data.repository.FilterListRepository
 import app.pwhs.blockads.service.AdBlockVpnService
-import app.pwhs.blockads.service.VpnState
-import app.pwhs.blockads.service.RootProxyService
-import app.pwhs.blockads.data.datastore.AppPreferences
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import app.pwhs.blockads.service.IptablesManager
 import app.pwhs.blockads.service.NotificationHelper
-import app.pwhs.blockads.R
-import app.pwhs.blockads.data.dao.CustomDnsRuleDao
-import app.pwhs.blockads.data.dao.WhitelistDomainDao
-import app.pwhs.blockads.data.entities.WhitelistDomain
-import app.pwhs.blockads.utils.CustomRuleParser
+import app.pwhs.blockads.service.RootProxyService
+import app.pwhs.blockads.service.ServiceController
+import app.pwhs.blockads.service.VpnState
 import app.pwhs.blockads.ui.event.UiEvent
 import app.pwhs.blockads.ui.event.toast
 import app.pwhs.blockads.ui.home.data.RecentLogFilter
+import app.pwhs.blockads.utils.CustomRuleParser
+import app.pwhs.blockads.utils.configIssue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 
 class HomeViewModel(
+    private val context: Context,
     private val appPrefs: AppPreferences,
     dnsLogDao: DnsLogDao,
     private val filterRepo: FilterListRepository,
-    profileDao: ProtectionProfileDao,
+    configDao: ConfigDao,
     filterListDao: FilterListDao,
     private val whitelistDomainDao: WhitelistDomainDao,
     private val customDnsRuleDao: CustomDnsRuleDao,
 ) : ViewModel() {
 
     val whitelistedDomains: StateFlow<Set<String>> = whitelistDomainDao.getAll()
-        .map { list -> list.map { it.domain.lowercase() }.toSet() }
+        .map { list -> list.filter { it.isEnabled }.map { it.domain.lowercase() }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     private val _events = MutableSharedFlow<UiEvent>()
@@ -64,6 +75,21 @@ class HomeViewModel(
     val routingMode: StateFlow<String> = appPrefs.routingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "local")
 
+    val isRootAvailable: StateFlow<Boolean> = flow {
+        emit(IptablesManager.isRootAvailable())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val activeWgProfile: StateFlow<WireGuardProfile?> = appPrefs.wgProfiles
+        .combine(appPrefs.wgActiveProfileId) { profiles, activeId ->
+            profiles.firstOrNull { it.id == activeId }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeSsProfile: StateFlow<ShadowsocksProfile?> = appPrefs.ssProfile
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeProxyType: StateFlow<String> = appPrefs.activeProxyType
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppPreferences.PROXY_TYPE_WIREGUARD)
+
     // Trusted networks (#197): true when BlockAds was auto-paused on a
     // trusted Wi-Fi, so Home can show a distinct state instead of "Unprotected".
     val pausedByTrusted: StateFlow<Boolean> = appPrefs.pausedByTrusted
@@ -71,6 +97,57 @@ class HomeViewModel(
 
     val pausedTrustedSsid: StateFlow<String> = appPrefs.pausedTrustedSsid
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val vpnRevokedByAnotherApp: StateFlow<Boolean> = appPrefs.vpnRevokedByAnotherApp
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val stabilityTipDismissed: StateFlow<Boolean> = appPrefs.stabilityTipDismissed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val stabilityTipDismissedAt: StateFlow<Long> = appPrefs.stabilityTipDismissedAt
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val stabilityTipLastBatteryIgnored: StateFlow<Boolean> = appPrefs.stabilityTipLastBatteryIgnored
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val stabilityTipLastAlwaysOn: StateFlow<Boolean> = appPrefs.stabilityTipLastAlwaysOn
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun dismissVpnRevokedWarning() {
+        viewModelScope.launch {
+            appPrefs.setVpnRevokedByAnotherApp(false)
+        }
+    }
+
+    fun dismissStabilityTip(batteryIgnored: Boolean = false, alwaysOn: Boolean = false) {
+        markTipDismissedThisSession()
+        viewModelScope.launch {
+            appPrefs.recordStabilityTipDismissed(batteryIgnored, alwaysOn)
+        }
+    }
+
+    fun updateStabilityTipHardwareState(batteryIgnored: Boolean, alwaysOn: Boolean) {
+        viewModelScope.launch {
+            appPrefs.updateStabilityTipHardwareState(batteryIgnored, alwaysOn)
+        }
+    }
+
+    val dismissedFeatureTips: StateFlow<Set<String>> = appPrefs.dismissedFeatureTips
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    private val _hasInteractedWithTipThisSession = MutableStateFlow(false)
+    val hasInteractedWithTipThisSession: StateFlow<Boolean> = _hasInteractedWithTipThisSession.asStateFlow()
+
+    fun markTipDismissedThisSession() {
+        _hasInteractedWithTipThisSession.value = true
+    }
+
+    fun dismissFeatureTip(tipId: String) {
+        markTipDismissedThisSession()
+        viewModelScope.launch {
+            appPrefs.dismissFeatureTip(tipId)
+        }
+    }
 
     // ── Reactive VPN state (derived from the single source of truth) ──
     val vpnEnabled: StateFlow<Boolean> = combine(
@@ -123,6 +200,9 @@ class HomeViewModel(
         _recentFilter.value = filter
     }
 
+    val networkSpeed: StateFlow<NetworkSpeed> = NetworkSpeedMonitor.observeNetworkSpeed()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NetworkSpeed())
+
     val hourlyStats: StateFlow<List<HourlyStat>> = dnsLogDao.getHourlyStats()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -132,7 +212,7 @@ class HomeViewModel(
     val topBlockedDomains: StateFlow<List<TopBlockedDomain>> = dnsLogDao.getTopBlockedDomains()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val activeProfile: StateFlow<ProtectionProfile?> = profileDao.getActiveFlow()
+    val activeConfig: StateFlow<ConfigProfile?> = configDao.getActiveFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val milestoneReached: StateFlow<Long?> = combine(
@@ -302,6 +382,101 @@ class HomeViewModel(
                 }
                 _events.toast(R.string.rule_added)
             }
+        }
+    }
+
+    fun setRoutingMode(mode: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val oldMode = appPrefs.routingMode.first()
+            if (oldMode == mode) return@launch
+
+            if (mode == AppPreferences.ROUTING_MODE_ROOT) {
+                if (!IptablesManager.isRootAvailable()) {
+                    _events.toast(R.string.root_not_available)
+                    return@launch
+                }
+            }
+
+            if (mode == AppPreferences.ROUTING_MODE_PROXY_VPN || mode == AppPreferences.ROUTING_MODE_WIREGUARD) {
+                val activeType = appPrefs.getActiveProxyTypeSnapshot()
+                if (activeType == AppPreferences.PROXY_TYPE_WIREGUARD || mode == AppPreferences.ROUTING_MODE_WIREGUARD) {
+                    val active = appPrefs.getActiveWgProfileSnapshot()
+                    if (active == null) {
+                        _events.toast(R.string.routing_mode_no_proxy_profile)
+                        return@launch
+                    }
+                    active.configIssue?.let { issue ->
+                        _events.toast(R.string.wireguard_issue_fix_first, listOf(active.name, issue))
+                        return@launch
+                    }
+                    if (appPrefs.getHttpsFilteringEnabledSnapshot()) {
+                        appPrefs.setHttpsFilteringEnabled(false)
+                        _events.toast(R.string.wireguard_https_filtering_disabled)
+                    }
+                } else {
+                    val active = appPrefs.getSsProfileSnapshot()
+                    if (active == null) {
+                        _events.toast(R.string.routing_mode_no_proxy_profile)
+                        return@launch
+                    }
+                }
+            }
+
+            if (mode == AppPreferences.ROUTING_MODE_SHADOWSOCKS) {
+                val active = appPrefs.getSsProfileSnapshot()
+                if (active == null) {
+                    _events.toast(R.string.routing_mode_no_ss_profile)
+                    return@launch
+                }
+            }
+
+            appPrefs.setRoutingMode(mode)
+
+            val isRunning = AdBlockVpnService.isRunning || RootProxyService.isRunning
+            if (!isRunning) return@launch
+
+            val oldWasRoot = oldMode == AppPreferences.ROUTING_MODE_ROOT
+            val newIsRoot = mode == AppPreferences.ROUTING_MODE_ROOT
+
+            if (oldWasRoot != newIsRoot) {
+                if (newIsRoot) {
+                    val stopIntent = Intent(context, AdBlockVpnService::class.java).apply {
+                        action = AdBlockVpnService.ACTION_STOP
+                    }
+                    context.startService(stopIntent)
+                    delay(800)
+                    RootProxyService.start(context)
+                } else {
+                    RootProxyService.stop(context)
+                    delay(800)
+                    val startIntent = Intent(context, AdBlockVpnService::class.java).apply {
+                        action = AdBlockVpnService.ACTION_START
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startForegroundService(startIntent)
+                    } else {
+                        context.startService(startIntent)
+                    }
+                }
+            } else {
+                ServiceController.requestRestart(context)
+            }
+        }
+    }
+
+    fun saveShadowsocksUri(uri: String): Result<ShadowsocksProfile> {
+        return try {
+            val json = tunnel.Tunnel.parseShadowsocksURI(uri)
+            val profile = ShadowsocksProfile.fromJson(json).copy(rawUri = uri)
+            viewModelScope.launch(Dispatchers.IO) {
+                appPrefs.setSsProfile(profile)
+                appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_SHADOWSOCKS)
+                ServiceController.requestRestart(context)
+            }
+            Result.success(profile)
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to parse and save Shadowsocks URI")
+            Result.failure(e)
         }
     }
 }

@@ -13,9 +13,9 @@ class UpdateCheckerTest {
 
     @Test
     fun selectsNewestPublishedWindowsInstaller() {
-        val update = UpdateChecker.findUpdate(listOf(release("1.5.0"), release("1.10.0"), release("1.6.0")))
-        assertEquals("1.10.0", update?.version)
-        assertEquals("https://gitlab.com/ltseverydayyou/blockads-android/-/releases/windows-v1.10.0", update?.url)
+        val update = UpdateChecker.findUpdate(listOf(release("2.5.0"), release("2.10.0"), release("2.6.0")))
+        assertEquals("2.10.0", update?.version)
+        assertEquals("https://gitlab.com/ltseverydayyou/blockads-android/-/releases/windows-v2.10.0", update?.url)
     }
 
     @Test

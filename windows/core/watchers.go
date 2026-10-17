@@ -77,7 +77,11 @@ func (m *Manager) trustedWatcher(ctx context.Context) {
 			}
 			if !hit && paused {
 				if delayOn {
-					time.Sleep(time.Duration(delay) * time.Second)
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(time.Duration(delay) * time.Second):
+					}
 				}
 				if m.start(true) == nil {
 					m.mu.Lock()

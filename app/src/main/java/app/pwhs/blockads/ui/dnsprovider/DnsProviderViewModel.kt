@@ -21,9 +21,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import app.pwhs.blockads.data.dao.ConfigDao
+import app.pwhs.blockads.utils.ConfigRuleHelper
+import timber.log.Timber
+
 class DnsProviderViewModel(
     private val appPrefs: AppPreferences,
-    application: Application
+    application: Application,
+    private val configDao: ConfigDao? = null
 ) : AndroidViewModel(application) {
 
     private val _effects = MutableSharedFlow<DnsProviderUiEffect>(extraBufferCapacity = 1)
@@ -42,6 +47,7 @@ class DnsProviderViewModel(
         appPrefs.odohRelayUrl,
         appPrefs.fallbackDns,
         appPrefs.blockDohBypass,
+        appPrefs.blockWebRtcLeak,
         _selectedTab,
         _selectedCategory,
         _showCustomSheet,
@@ -54,10 +60,11 @@ class DnsProviderViewModel(
         val odohRelay = args[4] as String
         val fallback = args[5] as String
         val dohBypass = args[6] as Boolean
-        val tab = args[7] as Int
-        val category = args[8] as DnsCategory?
-        val showCustom = args[9] as Boolean
-        val showFallback = args[10] as Boolean
+        val webRtcLeak = args[7] as Boolean
+        val tab = args[8] as Int
+        val category = args[9] as DnsCategory?
+        val showCustom = args[10] as Boolean
+        val showFallback = args[11] as Boolean
 
         val isCustom = providerId == AppPreferences.CUSTOM_DNS_PROVIDER_ID ||
                 (providerId == null && DnsProviders.getByIp(upstream) == null)
@@ -67,6 +74,7 @@ class DnsProviderViewModel(
 
         val endpoint = when (protocol) {
             DnsProtocol.DOH, DnsProtocol.ODOH -> doh
+            DnsProtocol.DOH3 -> if (doh.startsWith("h3://", ignoreCase = true)) doh else "h3://${doh.removePrefix("https://")}"
             DnsProtocol.DOT -> "tls://$upstream"
             DnsProtocol.DOQ -> if (doh.startsWith("quic://", ignoreCase = true)) doh else "quic://${doh.removePrefix("https://")}"
             DnsProtocol.PLAIN -> upstream
@@ -74,6 +82,7 @@ class DnsProviderViewModel(
 
         val customDisplay = when (protocol) {
             DnsProtocol.DOH, DnsProtocol.ODOH -> doh
+            DnsProtocol.DOH3 -> if (doh.startsWith("h3://", ignoreCase = true)) doh else "h3://${doh.removePrefix("https://")}"
             DnsProtocol.DOT -> "tls://$upstream"
             DnsProtocol.DOQ -> if (doh.startsWith("quic://", ignoreCase = true)) doh else "quic://${doh.removePrefix("https://")}"
             DnsProtocol.PLAIN -> upstream
@@ -93,6 +102,7 @@ class DnsProviderViewModel(
             customDnsDisplay = customDisplay,
             isCustomDns = isCustom,
             blockDohBypass = dohBypass,
+            blockWebRtcLeak = webRtcLeak,
             showCustomSheet = showCustom,
             showFallbackSheet = showFallback
         )
@@ -114,6 +124,7 @@ class DnsProviderViewModel(
             is DnsProviderUiIntent.CloseFallbackSheet -> _showFallbackSheet.value = false
             is DnsProviderUiIntent.SaveFallbackDns -> saveFallbackDns(intent.fallbackIp)
             is DnsProviderUiIntent.ToggleBlockDohBypass -> toggleBlockDohBypass(intent.enabled)
+            is DnsProviderUiIntent.ToggleBlockWebRtcLeak -> toggleBlockWebRtcLeak(intent.enabled)
         }
     }
 
@@ -127,49 +138,76 @@ class DnsProviderViewModel(
                 appPrefs.setDohUrl(provider.dohUrl)
                 appPrefs.setOdohRelayUrl(provider.odohRelayUrl)
             } else if (provider.dohUrl != null) {
-                if (provider.dohUrl.startsWith("quic://", ignoreCase = true)) {
+                if (app.pwhs.blockads.utils.DnsStampParser.isStamp(provider.dohUrl)) {
+                    val parsed = app.pwhs.blockads.utils.DnsStampParser.parse(provider.dohUrl)
+                    if (parsed != null) {
+                        appPrefs.setDnsProtocol(parsed.protocol)
+                        appPrefs.setDohUrl(parsed.url)
+                        if (parsed.serverAddr.isNotBlank()) {
+                            appPrefs.setUpstreamDns(parsed.serverAddr)
+                        }
+                    } else {
+                        appPrefs.setDnsProtocol(DnsProtocol.DOH)
+                        appPrefs.setDohUrl(provider.dohUrl)
+                    }
+                } else if (provider.dohUrl.startsWith("quic://", ignoreCase = true)) {
                     appPrefs.setDnsProtocol(DnsProtocol.DOQ)
+                    appPrefs.setDohUrl(provider.dohUrl)
+                } else if (provider.dohUrl.startsWith("h3://", ignoreCase = true)) {
+                    appPrefs.setDnsProtocol(DnsProtocol.DOH3)
+                    appPrefs.setDohUrl(provider.dohUrl)
                 } else {
                     appPrefs.setDnsProtocol(DnsProtocol.DOH)
+                    appPrefs.setDohUrl(provider.dohUrl)
                 }
-                appPrefs.setDohUrl(provider.dohUrl)
             } else {
                 appPrefs.setDnsProtocol(DnsProtocol.PLAIN)
             }
 
             val currentFallback = appPrefs.fallbackDns.first()
-            if (currentFallback == provider.ipAddress) {
-                val fallbackProvider = when (provider.id) {
-                    DnsProviders.QUAD9.id, DnsProviders.QUAD9_DOQ.id -> DnsProviders.ADGUARD
-                    DnsProviders.ADGUARD.id -> DnsProviders.QUAD9
-                    DnsProviders.SYSTEM.id -> DnsProviders.QUAD9
-                    else -> DnsProviders.ALL_PROVIDERS.firstOrNull {
-                        it.id != provider.id && it.category == DnsCategory.PRIVACY
-                    } ?: DnsProviders.QUAD9
-                }
-                appPrefs.setFallbackDns(fallbackProvider.ipAddress)
+            if (currentFallback.isNotBlank() && currentFallback == provider.ipAddress) {
+                val fallbackIp = DnsProviders.getSecondaryIp(provider)
+                    ?: when (provider.id) {
+                        DnsProviders.QUAD9.id, DnsProviders.QUAD9_DOQ.id -> DnsProviders.ADGUARD.ipAddress
+                        DnsProviders.ADGUARD.id -> DnsProviders.QUAD9.ipAddress
+                        DnsProviders.SYSTEM.id -> DnsProviders.QUAD9.ipAddress
+                        else -> DnsProviders.ALL_PROVIDERS.firstOrNull {
+                            it.id != provider.id && it.category == DnsCategory.PRIVACY
+                        }?.ipAddress ?: DnsProviders.QUAD9.ipAddress
+                    }
+                appPrefs.setFallbackDns(fallbackIp)
             }
+            val servers = listOfNotNull(provider.ipAddress.takeIf { it.isNotBlank() }, DnsProviders.getSecondaryIp(provider)?.takeIf { it.isNotBlank() })
+            syncToActiveProfile(servers)
             restartService()
         }
     }
 
     fun getParsedHost(input: String): String {
         val trimmed = input.trim()
+        val stamp = if (app.pwhs.blockads.utils.DnsStampParser.isStamp(trimmed)) {
+            app.pwhs.blockads.utils.DnsStampParser.parse(trimmed)
+        } else null
+        val target = stamp?.url ?: trimmed
+
         return when {
-            trimmed.startsWith("https://", ignoreCase = true) -> {
-                try { java.net.URL(trimmed).host } catch (_: Exception) { trimmed }
+            target.startsWith("https://", ignoreCase = true) -> {
+                try { java.net.URL(target).host } catch (_: Exception) { target }
             }
-            trimmed.startsWith("quic://", ignoreCase = true) -> {
+            target.startsWith("h3://", ignoreCase = true) -> {
+                try { java.net.URL("https://" + target.removePrefix("h3://").removePrefix("H3://")).host } catch (_: Exception) { target }
+            }
+            target.startsWith("quic://", ignoreCase = true) -> {
                 try {
-                    java.net.URI(trimmed).host ?: trimmed.removePrefix("quic://").removePrefix("QUIC://")
+                    java.net.URI(target).host ?: target.removePrefix("quic://").removePrefix("QUIC://")
                 } catch (_: Exception) {
-                    trimmed.removePrefix("quic://").removePrefix("QUIC://")
+                    target.removePrefix("quic://").removePrefix("QUIC://")
                 }
             }
-            trimmed.startsWith("tls://", ignoreCase = true) -> {
-                trimmed.removePrefix("tls://").removePrefix("TLS://")
+            target.startsWith("tls://", ignoreCase = true) -> {
+                target.removePrefix("tls://").removePrefix("TLS://")
             }
-            else -> trimmed
+            else -> target
         }
     }
 
@@ -177,30 +215,46 @@ class DnsProviderViewModel(
         val trimmedEndpoint = endpoint.trim()
         if (trimmedEndpoint.isBlank()) return
 
+        val stamp = if (app.pwhs.blockads.utils.DnsStampParser.isStamp(trimmedEndpoint)) {
+            app.pwhs.blockads.utils.DnsStampParser.parse(trimmedEndpoint)
+        } else null
+
+        val effectiveProtocol = stamp?.protocol ?: protocol
+        val effectiveEndpoint = stamp?.url ?: trimmedEndpoint
+
         viewModelScope.launch {
-            val parsedHost = getParsedHost(trimmedEndpoint)
+            val parsedHost = getParsedHost(effectiveEndpoint)
             val currentFallback = appPrefs.fallbackDns.first().trim()
 
-            if (protocol == DnsProtocol.PLAIN && currentFallback.equals(parsedHost, ignoreCase = true)) {
+            if (effectiveProtocol == DnsProtocol.PLAIN && currentFallback.equals(parsedHost, ignoreCase = true)) {
                 _effects.emit(DnsProviderUiEffect.ShowToast(R.string.dns_error_duplicate))
                 return@launch
             }
 
             appPrefs.setDnsProviderId(AppPreferences.CUSTOM_DNS_PROVIDER_ID)
-            appPrefs.setDnsProtocol(protocol)
+            appPrefs.setDnsProtocol(effectiveProtocol)
 
-            when (protocol) {
+            when (effectiveProtocol) {
                 DnsProtocol.DOH -> {
-                    appPrefs.setDohUrl(trimmedEndpoint)
+                    appPrefs.setDohUrl(effectiveEndpoint)
+                    appPrefs.setUpstreamDns(parsedHost)
+                }
+                DnsProtocol.DOH3 -> {
+                    val fullDoh3 = if (effectiveEndpoint.startsWith("h3://", ignoreCase = true) || effectiveEndpoint.startsWith("https://", ignoreCase = true)) {
+                        effectiveEndpoint
+                    } else {
+                        "h3://$effectiveEndpoint"
+                    }
+                    appPrefs.setDohUrl(fullDoh3)
                     appPrefs.setUpstreamDns(parsedHost)
                 }
                 DnsProtocol.ODOH -> {
-                    appPrefs.setDohUrl(trimmedEndpoint)
+                    appPrefs.setDohUrl(effectiveEndpoint)
                     appPrefs.setOdohRelayUrl(relayUrl.trim())
                     appPrefs.setUpstreamDns(parsedHost)
                 }
                 DnsProtocol.DOQ -> {
-                    val fullDoq = if (trimmedEndpoint.startsWith("quic://", ignoreCase = true)) trimmedEndpoint else "quic://$trimmedEndpoint"
+                    val fullDoq = if (effectiveEndpoint.startsWith("quic://", ignoreCase = true)) effectiveEndpoint else "quic://$effectiveEndpoint"
                     appPrefs.setDohUrl(fullDoq)
                     appPrefs.setUpstreamDns(parsedHost)
                 }
@@ -211,22 +265,38 @@ class DnsProviderViewModel(
                     appPrefs.setUpstreamDns(parsedHost)
                 }
             }
+            val customServers = listOfNotNull(parsedHost.takeIf { it.isNotBlank() }, currentFallback.takeIf { it.isNotBlank() })
+            syncToActiveProfile(customServers)
             _showCustomSheet.value = false
             restartService()
         }
     }
 
+    private suspend fun syncToActiveProfile(servers: List<String>) {
+        if (configDao == null || servers.isEmpty()) return
+        try {
+            val active = configDao.getActive() ?: return
+            val updated = ConfigRuleHelper.updateDnsSection(active.content, servers)
+            if (updated != active.content) {
+                configDao.update(active.copy(content = updated))
+                Timber.d("Active profile [dns] synced from DNS screen: $servers")
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to sync DNS server to active profile")
+        }
+    }
+
     private fun saveFallbackDns(dns: String) {
         val trimmed = dns.trim()
-        if (trimmed.isBlank()) return
-
         viewModelScope.launch {
-            val currentUpstream = appPrefs.upstreamDns.first().trim()
-            val currentProtocol = appPrefs.dnsProtocol.first()
+            if (trimmed.isNotBlank()) {
+                val currentUpstream = appPrefs.upstreamDns.first().trim()
+                val currentProtocol = appPrefs.dnsProtocol.first()
 
-            if (currentProtocol == DnsProtocol.PLAIN && currentUpstream.equals(trimmed, ignoreCase = true)) {
-                _effects.emit(DnsProviderUiEffect.ShowToast(R.string.dns_error_duplicate))
-                return@launch
+                if (currentProtocol == DnsProtocol.PLAIN && currentUpstream.equals(trimmed, ignoreCase = true)) {
+                    _effects.emit(DnsProviderUiEffect.ShowToast(R.string.dns_error_duplicate))
+                    return@launch
+                }
             }
 
             appPrefs.setFallbackDns(trimmed)
@@ -238,6 +308,12 @@ class DnsProviderViewModel(
     private fun toggleBlockDohBypass(enabled: Boolean) {
         viewModelScope.launch {
             appPrefs.setBlockDohBypass(enabled)
+        }
+    }
+
+    private fun toggleBlockWebRtcLeak(enabled: Boolean) {
+        viewModelScope.launch {
+            appPrefs.setBlockWebRtcLeak(enabled)
         }
     }
 

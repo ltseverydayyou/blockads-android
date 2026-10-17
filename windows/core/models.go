@@ -32,6 +32,7 @@ type Settings struct {
 	RoutingMode                   string             `json:"routingMode"`
 	WireGuardProfiles             []WireGuardProfile `json:"wireGuardProfiles"`
 	ActiveWireGuardProfileID      string             `json:"activeWireGuardProfileId"`
+	WebFilteringEnabled           bool               `json:"webFilteringEnabled"`
 	HTTPSFilteringEnabled         bool               `json:"httpsFilteringEnabled"`
 	FilterHTTP3                   bool               `json:"filterHttp3"`
 	CrashReportingEnabled         bool               `json:"crashReportingEnabled"`
@@ -100,17 +101,27 @@ type Stats struct {
 	TotalQueries   int64 `json:"total"`
 	BlockedQueries int64 `json:"blocked"`
 }
+type WebStats struct {
+	Requests int64 `json:"requests"`
+	Blocked  int64 `json:"blocked"`
+	Received int64 `json:"received"`
+}
+
 type Status struct {
-	Starting      bool   `json:"starting"`
-	Error         string `json:"error"`
-	Running       bool   `json:"running"`
-	PausedTrusted bool   `json:"pausedTrusted"`
-	Stats         Stats  `json:"stats"`
-	FilterCount   int    `json:"filterCount"`
-	RuleCount     int    `json:"ruleCount"`
-	CurrentSSID   string `json:"currentSsid"`
-	Admin         bool   `json:"admin"`
-	Version       string `json:"version"`
+	Web            WebStats `json:"web"`
+	WebActive      bool     `json:"webActive"`
+	HTTPSActive    bool     `json:"httpsActive"`
+	FirewallActive bool     `json:"firewallActive"`
+	Starting       bool     `json:"starting"`
+	Error          string   `json:"error"`
+	Running        bool     `json:"running"`
+	PausedTrusted  bool     `json:"pausedTrusted"`
+	Stats          Stats    `json:"stats"`
+	FilterCount    int      `json:"filterCount"`
+	RuleCount      int      `json:"ruleCount"`
+	CurrentSSID    string   `json:"currentSsid"`
+	Admin          bool     `json:"admin"`
+	Version        string   `json:"version"`
 }
 
 type remoteFilter struct {

@@ -1,6 +1,8 @@
 package dns
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 
 	miekgdns "github.com/miekg/dns"
 	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 )
 
 // DNSProtocol represents the DNS transport protocol.
@@ -21,6 +24,7 @@ const (
 	ProtocolDoT
 	ProtocolDoQ
 	ProtocolODoH
+	ProtocolDoH3
 )
 
 // ParseProtocol converts a string to DNSProtocol.
@@ -28,6 +32,8 @@ func ParseProtocol(s string) DNSProtocol {
 	switch strings.ToUpper(s) {
 	case "DOH":
 		return ProtocolDoH
+	case "DOH3", "H3":
+		return ProtocolDoH3
 	case "DOT":
 		return ProtocolDoT
 	case "DOQ":
@@ -41,7 +47,8 @@ func ParseProtocol(s string) DNSProtocol {
 
 // Resolver handles DNS query forwarding across multiple protocols.
 type Resolver struct {
-	mu sync.RWMutex
+	mu               sync.RWMutex
+	endpointResolver *net.Resolver
 
 	primaryServer   string
 	fallbackServer  string
@@ -56,8 +63,9 @@ type Resolver struct {
 	splitZones []string
 
 	// HTTP client for DoH and ODoH (reusable)
-	httpClient       *http.Client
-	endpointResolver *net.Resolver
+	httpClient *http.Client
+	// HTTP/3 client for DoH3 (RFC 9114 over QUIC)
+	h3Client *http.Client
 	// QUIC connection for DoQ (reusable)
 	quicMu     sync.Mutex
 	quicConn   quic.Connection
@@ -75,14 +83,14 @@ const (
 // NewResolver creates a new DNS resolver.
 func NewResolver(protectFn func(fd int) bool) *Resolver {
 	r := &Resolver{
-		protocol:        ProtocolPlain,
-		primaryServer:   "9.9.9.9",
-		fallbackServer:  "94.140.14.14",
-		protectSocketFn: protectFn,
+		endpointResolver: newEndpointResolver(protectFn),
+		protocol:         ProtocolPlain,
+		primaryServer:    "9.9.9.9",
+		fallbackServer:   "94.140.14.14",
+		protectSocketFn:  protectFn,
 	}
 
-	r.endpointResolver = newEndpointResolver(protectFn)
-	dialer := &protectedDialer{protectFn: protectFn, resolver: r.endpointResolver}
+	dialer := &protectedDialer{protectFn: protectFn, resolver: r}
 	transport := &http.Transport{
 		DialContext:         dialer.DialContext,
 		MaxIdleConns:        10,
@@ -92,6 +100,54 @@ func NewResolver(protectFn func(fd int) bool) *Resolver {
 	}
 	r.httpClient = &http.Client{
 		Transport: transport,
+		Timeout:   queryTimeoutDoH,
+	}
+
+	h3Transport := &http3.Transport{
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+		},
+		QUICConfig: &quic.Config{
+			MaxIdleTimeout: 30 * time.Second,
+		},
+		Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (quic.EarlyConnection, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				host = addr
+				port = "443"
+			}
+			targetIP := host
+			if net.ParseIP(host) == nil {
+				targetIP = resolveBootstrapIP(host, r)
+				if targetIP == "" {
+					ips, err := r.resolveEndpointHost(host)
+					if err != nil || len(ips) == 0 {
+						return nil, fmt.Errorf("DoH3 resolve %s: %w", host, err)
+					}
+					targetIP = ips[0]
+				}
+			}
+			udpAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(targetIP, port))
+			if err != nil {
+				return nil, fmt.Errorf("DoH3 resolve UDP: %w", err)
+			}
+			udpConn, err := net.ListenUDP("udp", nil)
+			if err != nil {
+				return nil, fmt.Errorf("DoH3 listen: %w", err)
+			}
+			if protectFn != nil {
+				if rawConn, err := udpConn.SyscallConn(); err == nil {
+					rawConn.Control(func(fd uintptr) {
+						protectFn(int(fd))
+					})
+				}
+			}
+			tr := &quic.Transport{Conn: udpConn}
+			return tr.DialEarly(ctx, udpAddr, tlsCfg, cfg)
+		},
+	}
+	r.h3Client = &http.Client{
+		Transport: h3Transport,
 		Timeout:   queryTimeoutDoH,
 	}
 
@@ -107,8 +163,12 @@ func (r *Resolver) Configure(protocol DNSProtocol, primary, fallback, dohURL str
 	if primary != "" {
 		r.primaryServer = primary
 	}
-	if fallback != "" {
+	if fallback == "none" {
+		r.fallbackServer = ""
+	} else if fallback != "" {
 		r.fallbackServer = fallback
+	} else if primary != "" {
+		r.fallbackServer = ""
 	}
 	r.dohURL = dohURL
 
@@ -226,7 +286,7 @@ func (r *Resolver) Resolve(rawQuery []byte) ([]byte, error) {
 		return resp, nil
 	}
 
-	if fallback != "" && fallback != primary {
+	if fallback != "" && fallback != "none" && fallback != primary {
 		return r.query(rawQuery, ProtocolPlain, fallback, "")
 	}
 
@@ -238,6 +298,8 @@ func (r *Resolver) query(rawQuery []byte, protocol DNSProtocol, server, dohURL s
 	switch protocol {
 	case ProtocolDoH:
 		return r.queryDoH(rawQuery, dohURL)
+	case ProtocolDoH3:
+		return r.queryDoH3(rawQuery, dohURL)
 	case ProtocolDoT:
 		return r.queryDoT(rawQuery, server)
 	case ProtocolDoQ:
@@ -300,6 +362,9 @@ func (r *Resolver) queryPlain(rawQuery []byte, server string) ([]byte, error) {
 func (r *Resolver) Shutdown() {
 	r.resetQUICConn()
 	r.httpClient.CloseIdleConnections()
+	if r.h3Client != nil {
+		r.h3Client.CloseIdleConnections()
+	}
 }
 
 // ResolveARecord resolves a domain's A record via a protected plain DNS query.

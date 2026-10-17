@@ -38,18 +38,23 @@ tasks.register<Exec>("buildGoTunnel") {
     // to pick up GOPATH/bin.
     // Paths go in as positional arguments rather than interpolated into the
     // script, so a checkout directory containing spaces still builds.
-    commandLine(
-        "bash", "-c",
-        "mkdir -p \"\$1\" && " +
-            "export GOFLAGS=\"-buildvcs=false\" && " +
-            "export PATH=\"\$PATH:\$GOPATH/bin:\$HOME/go/bin:/usr/local/go/bin\" && " +
-            "gomobile bind -target=android -androidapi 24 -trimpath " +
-            "-ldflags=\"-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384\" " +
-            "-o \"\$2\" github.com/nqmgaming/blockads-tunnel",
-        "buildGoTunnel",
-        aar.parentFile.absolutePath,
-        aar.absolutePath
-    )
+    inputs.file(layout.projectDirectory.file("scripts/build-tunnel-windows.ps1"))
+    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        commandLine("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", layout.projectDirectory.file("scripts/build-tunnel-windows.ps1").asFile.absolutePath)
+    } else {
+        commandLine(
+            "bash", "-c",
+            "mkdir -p \"\$1\" && " +
+                "export GOFLAGS=\"-buildvcs=false\" && " +
+                "export PATH=\"\$PATH:\$GOPATH/bin:\$HOME/go/bin:/usr/local/go/bin\" && " +
+                "gomobile bind -target=android -androidapi 24 -trimpath " +
+                "-ldflags=\"-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384\" " +
+                "-o \"\$2\" github.com/nqmgaming/blockads-tunnel",
+            "buildGoTunnel",
+            aar.parentFile.absolutePath,
+            aar.absolutePath
+        )
+    }
 }
 
 // Resolved on its own so the checksum can be checked without running the rest of

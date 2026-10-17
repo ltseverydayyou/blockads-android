@@ -2,6 +2,7 @@ package app.pwhs.blockads.service
 
 import android.content.Context
 import app.pwhs.blockads.ui.browser.rules.BrowserRuleStorage
+import app.pwhs.blockads.utils.BlocklistInfo
 import timber.log.Timber
 
 /**
@@ -79,5 +80,111 @@ object TunnelRuleLoader {
         return listOf(swKiller, baseScriptlets, ytSanitizer)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
+    }
+
+    fun loadPresetBrowsers(context: Context): Set<String> = runCatching {
+        context.assets.open("preset/browsers.txt").bufferedReader().useLines { lines ->
+            lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+        }
+    }.getOrDefault(setOf("com.android.chrome", "org.mozilla.firefox", "com.brave.browser"))
+
+    fun loadGeoIPDatabase(context: Context, engine: tunnel.Engine) {
+        try {
+            val localFile = java.io.File(context.filesDir, "geoip_ipv4.bin")
+            if (localFile.exists() && localFile.length() > 0) {
+                val data = localFile.readBytes()
+                engine.setGeoIPDatabaseBytes(data)
+                Timber.d("GeoIP database loaded into Go engine from local storage (${data.size} bytes)")
+                return
+            }
+
+            val loaded = BlocklistInfo.fromAsset(context, "preset/geoip_ipv4.bin")?.use { info ->
+                engine.setGeoIPDatabaseFromFd(info.fd, info.startOffset, info.length)
+                true
+            } ?: false
+            if (!loaded) {
+                val data = context.assets.open("preset/geoip_ipv4.bin").use { it.readBytes() }
+                engine.setGeoIPDatabaseBytes(data)
+            }
+            Timber.d("GeoIP database loaded into Go engine from asset")
+        } catch (_: java.io.FileNotFoundException) {
+            Timber.d("GeoIP database not yet downloaded, engine running without GeoIP ruleset")
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to load GeoIP database into Go engine")
+        }
+    }
+
+    fun loadExtraPassthrough(context: Context, engine: tunnel.Engine) {
+        try {
+            val loaded = BlocklistInfo.fromAsset(context, "https_passthrough.txt")?.use { info ->
+                engine.setExtraPassthroughSuffixesFromFd(info.fd, info.startOffset, info.length)
+                true
+            } ?: false
+            if (!loaded) {
+                val passthrough = context.assets.open("https_passthrough.txt")
+                    .bufferedReader().use { it.readText() }
+                engine.setExtraPassthroughSuffixes(passthrough)
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to load https_passthrough.txt asset")
+        }
+    }
+
+    /**
+     * Loads any cached remote ruleset files declared in [filter_remote] of the active profile.
+     */
+    fun loadCachedRemoteRulesets(context: Context, engine: tunnel.Engine) {
+        try {
+            val jsonStr = engine.rulesetRemoteFiltersJSON
+            if (jsonStr.isBlank() || jsonStr == "[]") return
+
+            val remoteDir = java.io.File(context.filesDir, "remote_rulesets")
+            if (!remoteDir.exists()) return
+
+            val array = org.json.JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                val tag = obj.optString("tag").ifBlank { "remote_$i" }
+                val targetFile = java.io.File(remoteDir, "$tag.list")
+                if (targetFile.exists() && targetFile.length() > 0) {
+                    val content = targetFile.readText()
+                    val added = engine.appendRemoteFilterRules(tag, content)
+                    Timber.d("Loaded cached remote ruleset [$tag]: $added rules")
+                }
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to load cached remote rulesets")
+        }
+    }
+
+    /**
+     * Returns upstream DNS servers declared in [dns] section of active profile.
+     */
+    fun getProfileDNSServers(engine: tunnel.Engine): List<String> {
+        val csv = engine.rulesetDNSServersCSV
+        if (csv.isBlank()) return emptyList()
+        return csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * Returns DNS exclusion list declared in [general] (dns_exclusion_list) of active profile.
+     */
+    fun getProfileDNSExclusions(engine: tunnel.Engine): List<String> {
+        val csv = engine.rulesetDNSExclusionListCSV
+        if (csv.isBlank()) return emptyList()
+        return csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * Applies profile [dns] upstream servers if declared in active ruleset.
+     */
+    fun applyProfileDnsIfPresent(engine: tunnel.Engine, onApply: (primary: String, fallback: String) -> Unit) {
+        val servers = getProfileDNSServers(engine)
+        if (servers.isNotEmpty()) {
+            val primary = servers[0]
+            val fallback = servers.getOrNull(1) ?: "8.8.8.8"
+            onApply(primary, fallback)
+            Timber.d("Profile [dns] applied: primary=$primary, fallback=$fallback")
+        }
     }
 }

@@ -32,6 +32,9 @@ func (r *Resolver) resolveEndpointHost(host string) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
+	if r == nil || r.endpointResolver == nil {
+		return net.DefaultResolver.LookupHost(ctx, host)
+	}
 	return r.endpointResolver.LookupHost(ctx, host)
 }
 

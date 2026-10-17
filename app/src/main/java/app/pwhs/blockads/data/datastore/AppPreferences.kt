@@ -7,9 +7,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.pwhs.blockads.data.datastore.prefs.AppearancePreferences
 import app.pwhs.blockads.data.datastore.prefs.DnsPreferences
 import app.pwhs.blockads.data.datastore.prefs.FilterPreferences
+import app.pwhs.blockads.data.datastore.prefs.ShadowsocksPreferences
 import app.pwhs.blockads.data.datastore.prefs.VpnSecurityPreferences
 import app.pwhs.blockads.data.datastore.prefs.WireGuardPreferences
 import app.pwhs.blockads.data.entities.DnsProtocol
+import app.pwhs.blockads.data.entities.ShadowsocksProfile
 import app.pwhs.blockads.data.entities.WireGuardProfile
 import kotlinx.coroutines.flow.Flow
 
@@ -27,11 +29,17 @@ class AppPreferences internal constructor(
     val filter = FilterPreferences(dataStore)
     val wireguard = WireGuardPreferences(dataStore)
     val vpnSecurity = VpnSecurityPreferences(dataStore)
+    val shadowsocks = ShadowsocksPreferences(dataStore)
 
     companion object {
         const val ROUTING_MODE_DIRECT = WireGuardPreferences.ROUTING_MODE_DIRECT
         const val ROUTING_MODE_WIREGUARD = WireGuardPreferences.ROUTING_MODE_WIREGUARD
         const val ROUTING_MODE_ROOT = WireGuardPreferences.ROUTING_MODE_ROOT
+        const val ROUTING_MODE_SHADOWSOCKS = ShadowsocksPreferences.ROUTING_MODE_SHADOWSOCKS
+        const val ROUTING_MODE_PROXY_VPN = "proxy_vpn"
+
+        const val PROXY_TYPE_WIREGUARD = ShadowsocksPreferences.PROXY_TYPE_WIREGUARD
+        const val PROXY_TYPE_SHADOWSOCKS = ShadowsocksPreferences.PROXY_TYPE_SHADOWSOCKS
 
         const val PROTECTION_BASIC = FilterPreferences.PROTECTION_BASIC
         const val PROTECTION_STANDARD = FilterPreferences.PROTECTION_STANDARD
@@ -111,9 +119,16 @@ class AppPreferences internal constructor(
     val hideFromRecents: Flow<Boolean> get() = vpnSecurity.hideFromRecents
     val trustedSsids: Flow<Set<String>> get() = vpnSecurity.trustedSsids
     val pauseOnTrustedEnabled: Flow<Boolean> get() = vpnSecurity.pauseOnTrustedEnabled
+    val useSystemDnsOnTrustedEnabled: Flow<Boolean> get() = vpnSecurity.useSystemDnsOnTrustedEnabled
     val pausedByTrusted: Flow<Boolean> get() = vpnSecurity.pausedByTrusted
     val pausedTrustedSsid: Flow<String> get() = vpnSecurity.pausedTrustedSsid
     val filterHttp3: Flow<Boolean> get() = vpnSecurity.filterHttp3
+    val vpnRevokedByAnotherApp: Flow<Boolean> get() = vpnSecurity.vpnRevokedByAnotherApp
+    val stabilityTipDismissed: Flow<Boolean> get() = vpnSecurity.stabilityTipDismissed
+    val stabilityTipDismissedAt: Flow<Long> get() = vpnSecurity.stabilityTipDismissedAt
+    val stabilityTipLastBatteryIgnored: Flow<Boolean> get() = vpnSecurity.stabilityTipLastBatteryIgnored
+    val stabilityTipLastAlwaysOn: Flow<Boolean> get() = vpnSecurity.stabilityTipLastAlwaysOn
+    val dismissedFeatureTips: Flow<Set<String>> get() = vpnSecurity.dismissedFeatureTips
 
     // ── DNS Flows ────────────────────────────────────────────────────────
     val upstreamDns: Flow<String> get() = dns.upstreamDns
@@ -125,6 +140,7 @@ class AppPreferences internal constructor(
     val dnsResponseType: Flow<String> get() = dns.dnsResponseType
     val splitDnsZones: Flow<String> get() = dns.splitDnsZones
     val blockDohBypass: Flow<Boolean> get() = dns.blockDohBypass
+    val blockWebRtcLeak: Flow<Boolean> get() = dns.blockWebRtcLeak
 
     // ── Appearance Flows ─────────────────────────────────────────────────
     val themeMode: Flow<String> get() = appearance.themeMode
@@ -141,6 +157,8 @@ class AppPreferences internal constructor(
     val protectionLevel: Flow<String> get() = filter.protectionLevel
     val safeSearchEnabled: Flow<Boolean> get() = filter.safeSearchEnabled
     val youtubeRestrictedMode: Flow<Boolean> get() = filter.youtubeRestrictedMode
+    val geoIpCustomUrl: Flow<String> get() = filter.geoIpCustomUrl
+    val geoIpAutoUpdate: Flow<Boolean> get() = filter.geoIpAutoUpdate
 
     // ── WireGuard Flows ──────────────────────────────────────────────────
     val routingMode: Flow<String> get() = wireguard.routingMode
@@ -181,10 +199,19 @@ class AppPreferences internal constructor(
     suspend fun setTrustedSsids(ssids: Set<String>) = vpnSecurity.setTrustedSsids(ssids)
     suspend fun toggleTrustedSsid(ssid: String) = vpnSecurity.toggleTrustedSsid(ssid)
     suspend fun setPauseOnTrustedEnabled(enabled: Boolean) = vpnSecurity.setPauseOnTrustedEnabled(enabled)
+    suspend fun setUseSystemDnsOnTrustedEnabled(enabled: Boolean) = vpnSecurity.setUseSystemDnsOnTrustedEnabled(enabled)
+    suspend fun getUseSystemDnsOnTrustedEnabledSnapshot(): Boolean = vpnSecurity.getUseSystemDnsOnTrustedEnabledSnapshot()
     suspend fun getTrustedSsidsSnapshot(): Set<String> = vpnSecurity.getTrustedSsidsSnapshot()
     suspend fun getPauseOnTrustedEnabledSnapshot(): Boolean = vpnSecurity.getPauseOnTrustedEnabledSnapshot()
     suspend fun setPausedByTrusted(value: Boolean, ssid: String = "") = vpnSecurity.setPausedByTrusted(value, ssid)
     suspend fun getPausedByTrustedSnapshot(): Boolean = vpnSecurity.getPausedByTrustedSnapshot()
+    suspend fun setVpnRevokedByAnotherApp(value: Boolean) = vpnSecurity.setVpnRevokedByAnotherApp(value)
+    suspend fun setStabilityTipDismissed(value: Boolean) = vpnSecurity.setStabilityTipDismissed(value)
+    suspend fun recordStabilityTipDismissed(batteryIgnored: Boolean, alwaysOn: Boolean) =
+        vpnSecurity.recordStabilityTipDismissed(batteryIgnored, alwaysOn)
+    suspend fun updateStabilityTipHardwareState(batteryIgnored: Boolean, alwaysOn: Boolean) =
+        vpnSecurity.updateStabilityTipHardwareState(batteryIgnored, alwaysOn)
+    suspend fun dismissFeatureTip(tipId: String) = vpnSecurity.dismissFeatureTip(tipId)
 
     suspend fun setUpstreamDns(dnsServer: String) = dns.setUpstreamDns(dnsServer)
     suspend fun setFallbackDns(dnsServer: String) = dns.setFallbackDns(dnsServer)
@@ -196,6 +223,8 @@ class AppPreferences internal constructor(
     suspend fun setSplitDnsZones(zones: String) = dns.setSplitDnsZones(zones)
     suspend fun setBlockDohBypass(enabled: Boolean) = dns.setBlockDohBypass(enabled)
     suspend fun getBlockDohBypassSnapshot(): Boolean = dns.getBlockDohBypassSnapshot()
+    suspend fun setBlockWebRtcLeak(enabled: Boolean) = dns.setBlockWebRtcLeak(enabled)
+    suspend fun getBlockWebRtcLeakSnapshot(): Boolean = dns.getBlockWebRtcLeakSnapshot()
 
     suspend fun setThemeMode(mode: String) = appearance.setThemeMode(mode)
     suspend fun setAppLanguage(language: String) = appearance.setAppLanguage(language)
@@ -210,6 +239,8 @@ class AppPreferences internal constructor(
     suspend fun setProtectionLevel(level: String) = filter.setProtectionLevel(level)
     suspend fun setSafeSearchEnabled(enabled: Boolean) = filter.setSafeSearchEnabled(enabled)
     suspend fun setYoutubeRestrictedMode(enabled: Boolean) = filter.setYoutubeRestrictedMode(enabled)
+    suspend fun setGeoIpCustomUrl(url: String) = filter.setGeoIpCustomUrl(url)
+    suspend fun setGeoIpAutoUpdate(enabled: Boolean) = filter.setGeoIpAutoUpdate(enabled)
 
     suspend fun setRoutingMode(mode: String) {
         wireguard.setRoutingMode(mode)
@@ -228,4 +259,18 @@ class AppPreferences internal constructor(
     suspend fun migrateLegacyWgConfigIfNeeded() = wireguard.migrateLegacyWgConfigIfNeeded()
     suspend fun setExcludeLan(enabled: Boolean) = wireguard.setExcludeLan(enabled)
     suspend fun setAllowAppBypass(enabled: Boolean) = wireguard.setAllowAppBypass(enabled)
+
+    val activeProxyType: Flow<String> get() = shadowsocks.activeProxyType
+    val ssProfiles: Flow<List<ShadowsocksProfile>> get() = shadowsocks.ssProfiles
+    val activeSsProfileId: Flow<String?> get() = shadowsocks.activeSsProfileId
+    val ssProfile: Flow<ShadowsocksProfile?> get() = shadowsocks.ssProfile
+
+    suspend fun getSsProfileSnapshot(): ShadowsocksProfile? = shadowsocks.getSsProfileSnapshot()
+    suspend fun getActiveProxyTypeSnapshot(): String = shadowsocks.getActiveProxyTypeSnapshot()
+    suspend fun setActiveProxyType(type: String) = shadowsocks.setActiveProxyType(type)
+    suspend fun setActiveSsProfileId(id: String) = shadowsocks.setActiveProfileId(id)
+    suspend fun addSsProfile(profile: ShadowsocksProfile) = shadowsocks.addProfile(profile)
+    suspend fun deleteSsProfile(id: String) = shadowsocks.deleteProfile(id)
+    suspend fun renameSsProfile(id: String, newName: String) = shadowsocks.renameProfile(id, newName)
+    suspend fun setSsProfile(profile: ShadowsocksProfile?) = shadowsocks.setSsProfile(profile)
 }

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -14,7 +16,10 @@ import (
 	core "github.com/ltseverydayyou/blockads-windows-core"
 )
 
-type server struct{ m *core.Manager }
+type server struct {
+	m     *core.Manager
+	token string
+}
 type apiError struct {
 	Error string `json:"error"`
 }
@@ -50,6 +55,7 @@ func fail(w http.ResponseWriter, err error) {
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
+	s.webRoutes(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": s.m.Status().Version})
 	})
@@ -204,14 +210,38 @@ func (s *server) routes() http.Handler {
 			http.Error(w, "loopback only", 403)
 			return
 		}
+		if r.Header.Get("Origin") != "" {
+			http.Error(w, "browser origin denied", 403)
+			return
+		}
+		if r.Host != "127.0.0.1:8754" && r.Host != "localhost:8754" {
+			http.Error(w, "invalid API host", 403)
+			return
+		}
+		if r.URL.Path != "/health" && (s.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1) {
+			http.Error(w, "authentication required", 403)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 		mux.ServeHTTP(w, r)
 	})
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--cleanup-owner" {
+		if err := core.CleanupOwnedState(os.Args[2]); err != nil {
+			log.Print(err)
+		}
+		return
+	}
 	if !ensureElevated() {
 		return
 	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:8754")
+	if err != nil {
+		return
+	}
+	defer listener.Close()
 	logDir := os.Getenv("LOCALAPPDATA") + "\\BlockAds\\runtime"
 	_ = os.MkdirAll(logDir, 0700)
 	if file, err := os.OpenFile(logDir+"\\core.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
@@ -231,10 +261,14 @@ func main() {
 		}()
 	}
 	go m.RunMonitor(context.Background())
-	s := &server{m: m}
+	token, err := newAPIToken(m.DataDir())
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &server{m: m, token: token}
 	srv := &http.Server{Addr: "127.0.0.1:8754", Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Println("BlockAds Windows core listening on http://127.0.0.1:8754")
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }

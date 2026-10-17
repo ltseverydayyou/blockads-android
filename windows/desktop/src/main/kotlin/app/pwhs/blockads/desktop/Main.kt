@@ -5,6 +5,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -13,6 +14,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 fun main(args: Array<String>) {
     if (args.any { it.equals("--toggle", ignoreCase = true) }) {
@@ -29,6 +31,17 @@ fun main(args: Array<String>) {
     application {
         val state = remember { DesktopState() }
         val windowState = rememberWindowState(width = 1080.dp, height = 820.dp)
+        val scope = rememberCoroutineScope()
+        var closing by remember { mutableStateOf(false) }
+        fun quit() {
+            if (closing) return
+            closing = true
+            scope.launch {
+                runCatching { BackendClient.shutdown() }
+                TrayManager.remove()
+                exitApplication()
+            }
+        }
         var windowVisible by remember { mutableStateOf(true) }
 
         fun openWindow() {
@@ -52,8 +65,7 @@ fun main(args: Array<String>) {
                 TrayManager.install(
                     onOpen = { openWindow() },
                     onExit = {
-                        TrayManager.remove()
-                        exitApplication()
+                        quit()
                     },
                 )
             }.onFailure { error ->
@@ -66,8 +78,7 @@ fun main(args: Array<String>) {
             onCloseRequest = {
                 if (state.settings.minimizeToTray) windowVisible = false
                 else {
-                    TrayManager.remove()
-                    exitApplication()
+                    quit()
                 }
             },
             visible = windowVisible,

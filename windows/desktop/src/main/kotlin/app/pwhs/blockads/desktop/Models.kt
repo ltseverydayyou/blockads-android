@@ -10,7 +10,14 @@ data class Stats(
 )
 
 @Serializable
+data class WebStats(val requests: Long = 0, val blocked: Long = 0, val received: Long = 0)
+
+@Serializable
 data class Status(
+ val web: WebStats = WebStats(),
+ val webActive: Boolean = false,
+ val httpsActive: Boolean = false,
+ val firewallActive: Boolean = false,
  val starting: Boolean = false,
  val error: String = "",
     val running: Boolean = false,
@@ -33,16 +40,16 @@ data class Settings(
     val networkSwitchDelayEnabled: Boolean = false,
     val networkSwitchDelaySec: Int = 30,
     val filterUrl: String = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-    val upstreamDns: String = "9.9.9.9",
-    val fallbackDns: String = "94.140.14.14",
+    val upstreamDns: String = "",
+    val fallbackDns: String = "",
     val dnsProtocol: String = "PLAIN",
-    val dohUrl: String = "https://dns.quad9.net/dns-query",
-    val dnsProviderId: String = "quad9",
+    val dohUrl: String = "",
+    val dnsProviderId: String = "system",
     val themeMode: String = "system",
     val appLanguage: String = "system",
     val autoUpdateEnabled: Boolean = true,
     val autoUpdateFrequency: String = "24h",
-    val autoUpdateWifiOnly: Boolean = true,
+    val autoUpdateWifiOnly: Boolean = false,
     val autoUpdateNotification: String = "silent",
     val dnsResponseType: String = "custom_ip",
     val protectionLevel: String = "STANDARD",
@@ -57,6 +64,7 @@ data class Settings(
     val routingMode: String = "direct",
     val wireGuardProfiles: List<WireGuardProfile> = emptyList(),
     val activeWireGuardProfileId: String = "",
+    val webFilteringEnabled: Boolean = true,
     val httpsFilteringEnabled: Boolean = false,
     val filterHttp3: Boolean = false,
     val crashReportingEnabled: Boolean = false,
@@ -121,3 +129,9 @@ data class Profile(
     val safeSearchEnabled: Boolean = false,
     val youtubeRestrictedMode: Boolean = false,
 )
+
+@Serializable
+data class AppRule(val id: String = "", val name: String = "", val path: String = "", val blocked: Boolean = false, val bypassWeb: Boolean = false)
+
+@Serializable
+data class CertificateInfo(val trusted: Boolean = false, val thumbprint: String = "", val path: String = "")

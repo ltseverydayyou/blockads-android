@@ -18,21 +18,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.pwhs.blockads.R
 import app.pwhs.blockads.data.datastore.AppPreferences
-import app.pwhs.blockads.data.entities.FilterList
 
 @Composable
 fun FilterSetupSection(
     modifier: Modifier = Modifier,
-    filterLists: List<FilterList>,
     autoUpdateNotification: String,
     autoUpdateFrequency: String,
     autoUpdateWifiOnly: Boolean,
     autoUpdateEnabled: Boolean,
-    onNavigateToFilterSetup: () -> Unit = {},
     onSetAutoUpdateWifiOnly: (Boolean) -> Unit = {},
     onSetAutoUpdateFrequency: (String) -> Unit = {},
     onSetAutoUpdateNotification: (String) -> Unit = {},
     onSetAutoUpdateEnable: (Boolean) -> Unit = {},
+    onNavigateToGeoIp: () -> Unit = {},
 ) {
     var showFrequencyDialog by remember { mutableStateOf(false) }
     var showNotificationDialog by remember { mutableStateOf(false) }
@@ -47,20 +45,7 @@ fun FilterSetupSection(
 
         SettingsCard {
             Column {
-                // 1. Filter list navigation
-                val enabledFilterCount = filterLists.count { it.isEnabled }
-                SettingItem(
-                    iconPainter = painterResource(R.drawable.ic_settings_filter_lists),
-                    iconTint = Color(0xFF059669),
-                    title = stringResource(R.string.filter_setup_title),
-                    desc = stringResource(R.string.settings_category_filters_desc),
-                    statusValue = stringResource(R.string.settings_filter_lists, enabledFilterCount),
-                    onClick = onNavigateToFilterSetup
-                )
-
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = dividerColor)
-
-                // 2. Auto-update toggle
+                // 1. Auto-update toggle
                 SettingsToggleItem(
                     iconPainter = painterResource(R.drawable.ic_settings_auto_update),
                     iconTint = Color(0xFF059669),
@@ -119,6 +104,17 @@ fun FilterSetupSection(
                         onClick = { showNotificationDialog = true }
                     )
                 }
+
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = dividerColor)
+
+                // GeoIP Database Management
+                SettingItem(
+                    iconPainter = painterResource(R.drawable.ic_settings_network_delay),
+                    iconTint = Color(0xFF2563EB),
+                    title = stringResource(R.string.settings_geoip_title),
+                    desc = stringResource(R.string.settings_geoip_subtitle),
+                    onClick = onNavigateToGeoIp
+                )
             }
         }
     }

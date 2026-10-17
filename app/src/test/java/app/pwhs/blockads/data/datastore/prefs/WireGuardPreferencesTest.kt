@@ -1,6 +1,5 @@
 package app.pwhs.blockads.data.datastore.prefs
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.pwhs.blockads.data.entities.WireGuardConfig
 import app.pwhs.blockads.data.entities.WireGuardInterface
 import app.pwhs.blockads.data.entities.WireGuardPeer
@@ -23,7 +22,7 @@ class WireGuardPreferencesTest {
 
     private fun newPreferences(): WireGuardPreferences {
         val file = File(tempFolder.newFolder(), "wireguard.preferences_pb")
-        return WireGuardPreferences(PreferenceDataStoreFactory.create { file })
+        return WireGuardPreferences(newFilePreferencesStore(file))
     }
 
     @Test
@@ -39,8 +38,8 @@ class WireGuardPreferencesTest {
     }
 
     @Test
-    fun `excludeLan stays opt-in`() = runTest {
-        assertFalse(newPreferences().excludeLan.first())
+    fun `excludeLan defaults to true`() = runTest {
+        assertTrue(newPreferences().excludeLan.first())
     }
 
     private fun profile(id: String, vararg allowed: String) = WireGuardProfile(

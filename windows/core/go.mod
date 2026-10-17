@@ -3,6 +3,7 @@ module github.com/ltseverydayyou/blockads-windows-core
 go 1.23.5
 
 require (
+	github.com/miekg/dns v1.1.62
 	github.com/nqmgaming/blockads-tunnel v0.0.0
 	golang.org/x/sys v0.35.0
 )
@@ -16,8 +17,9 @@ require (
 	github.com/go-task/slim-sprig v0.0.0-20230315185526-52ccab3ef572 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/pprof v0.0.0-20210407192527-94a9f03dee38 // indirect
-	github.com/miekg/dns v1.1.62 // indirect
+	github.com/jedisct1/go-dnsstamps v0.0.0-20260518121737-6579dc73e4a2 // indirect
 	github.com/onsi/ginkgo/v2 v2.9.5 // indirect
+	github.com/quic-go/qpack v0.5.1 // indirect
 	github.com/quic-go/quic-go v0.48.2 // indirect
 	github.com/sagernet/gomobile v0.1.12 // indirect
 	github.com/xjasonlyu/tun2socks/v2 v2.6.0 // indirect
@@ -28,6 +30,7 @@ require (
 	golang.org/x/mod v0.27.0 // indirect
 	golang.org/x/net v0.43.0 // indirect
 	golang.org/x/sync v0.16.0 // indirect
+	golang.org/x/text v0.28.0 // indirect
 	golang.org/x/time v0.11.0 // indirect
 	golang.org/x/tools v0.36.0 // indirect
 	golang.org/x/tools/go/expect v0.1.1-deprecated // indirect

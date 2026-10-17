@@ -12,7 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -41,16 +43,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pwhs.blockads.R
 import app.pwhs.blockads.ui.domainrules.component.BlocklistTab
 import app.pwhs.blockads.ui.domainrules.component.WhitelistTab
-import app.pwhs.blockads.ui.domainrules.dialog.AddDomainDialog
+import app.pwhs.blockads.ui.domainrules.dialog.AddFilterRuleDialog
+import app.pwhs.blockads.ui.domainrules.dialog.EditFilterRuleDialog
+import app.pwhs.blockads.ui.domainrules.dialog.ImportDomainsBottomSheet
+import app.pwhs.blockads.ui.domainrules.dialog.RuleTypesDocSheet
 import app.pwhs.blockads.ui.event.UiEventEffect
 import app.pwhs.blockads.ui.theme.TextSecondary
+import app.pwhs.blockads.utils.ParsedFilterRule
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
-import androidx.compose.material.icons.filled.FileUpload
-import app.pwhs.blockads.data.entities.CustomDnsRule
-import app.pwhs.blockads.data.entities.WhitelistDomain
-import app.pwhs.blockads.ui.domainrules.dialog.EditDomainDialog
-import app.pwhs.blockads.ui.domainrules.dialog.ImportDomainsDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,26 +59,35 @@ fun DomainRulesScreen(
     modifier: Modifier = Modifier,
     viewModel: DomainRulesViewModel = koinViewModel()
 ) {
-    val whitelistDomains by viewModel.whitelistDomains.collectAsStateWithLifecycle()
-    val blocklistDomains by viewModel.blocklistDomains.collectAsStateWithLifecycle()
+    val activeConfig by viewModel.activeConfig.collectAsStateWithLifecycle()
+    val allConfigs by viewModel.allConfigs.collectAsStateWithLifecycle()
+    val profileFilterRules by viewModel.profileFilterRules.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
-    var editingWhitelistDomain by remember { mutableStateOf<WhitelistDomain?>(null) }
-    var editingBlocklistRule by remember { mutableStateOf<CustomDnsRule?>(null) }
+    var showRuleDocSheet by remember { mutableStateOf(false) }
+    var editingRule by remember { mutableStateOf<ParsedFilterRule?>(null) }
 
     val pagerState = rememberPagerState(initialPage = 0) { 2 }
     val scope = rememberCoroutineScope()
 
-    val filteredWhitelist = remember(whitelistDomains, searchQuery) {
-        if (searchQuery.isBlank()) whitelistDomains
-        else whitelistDomains.filter { it.domain.contains(searchQuery, ignoreCase = true) }
+    val displayableRules = remember(profileFilterRules) {
+        profileFilterRules.filter { it.type != "FINAL" }
     }
 
-    val filteredBlocklist = remember(blocklistDomains, searchQuery) {
-        if (searchQuery.isBlank()) blocklistDomains
-        else blocklistDomains.filter { it.domain.contains(searchQuery, ignoreCase = true) }
+    val whitelistRules = remember(displayableRules, searchQuery) {
+        displayableRules.filter {
+            it.policy.equals("DIRECT", ignoreCase = true) &&
+                (searchQuery.isBlank() || it.param.contains(searchQuery, ignoreCase = true) || it.type.contains(searchQuery, ignoreCase = true))
+        }
+    }
+
+    val blocklistRules = remember(displayableRules, searchQuery) {
+        displayableRules.filter {
+            it.policy.startsWith("REJECT", ignoreCase = true) &&
+                (searchQuery.isBlank() || it.param.contains(searchQuery, ignoreCase = true) || it.type.contains(searchQuery, ignoreCase = true))
+        }
     }
 
     UiEventEffect(viewModel.events)
@@ -87,12 +97,30 @@ fun DomainRulesScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        stringResource(R.string.domain_rules_title),
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.domain_rules_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        activeConfig?.let { cfg ->
+                            Text(
+                                text = "${cfg.name} • ${displayableRules.size} profile rules",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showRuleDocSheet = true }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.rule_docs_action_tooltip)
+                        )
+                    }
                     IconButton(
                         onClick = { showImportDialog = true }
                     ) {
@@ -209,14 +237,16 @@ fun DomainRulesScreen(
             ) { page ->
                 when (page) {
                     0 -> WhitelistTab(
-                        domains = filteredWhitelist,
-                        onRemove = { viewModel.removeWhitelistDomain(it) },
-                        onEdit = { editingWhitelistDomain = it }
+                        rules = whitelistRules,
+                        onToggle = { viewModel.toggleProfileRule(it) },
+                        onRemove = { viewModel.removeProfileRule(it) },
+                        onEdit = { editingRule = it }
                     )
                     1 -> BlocklistTab(
-                        domains = filteredBlocklist,
-                        onRemove = { viewModel.removeBlocklistDomain(it) },
-                        onEdit = { editingBlocklistRule = it }
+                        rules = blocklistRules,
+                        onToggle = { viewModel.toggleProfileRule(it) },
+                        onRemove = { viewModel.removeProfileRule(it) },
+                        onEdit = { editingRule = it }
                     )
                 }
             }
@@ -224,50 +254,59 @@ fun DomainRulesScreen(
     }
 
     if (showAddDialog) {
-        AddDomainDialog(
-            isAllow = pagerState.currentPage == 0,
+        AddFilterRuleDialog(
+            initialPolicy = if (pagerState.currentPage == 0) "DIRECT" else "REJECT",
+            activeConfig = activeConfig,
+            allConfigs = allConfigs,
             onDismiss = { showAddDialog = false },
-            onAdd = { domain ->
-                if (pagerState.currentPage == 0) {
-                    viewModel.addWhitelistDomain(domain)
-                } else {
-                    viewModel.addBlocklistDomain(domain)
-                }
+            onSave = { type, param, policy, configId ->
+                viewModel.addProfileRule(
+                    type = type,
+                    param = param,
+                    policy = policy,
+                    targetConfigId = configId
+                )
                 showAddDialog = false
             }
         )
     }
 
-    editingWhitelistDomain?.let { domain ->
-        EditDomainDialog(
-            initialDomain = domain.domain,
-            onDismiss = { editingWhitelistDomain = null },
-            onConfirm = { newDomain ->
-                viewModel.updateWhitelistDomain(domain, newDomain)
-                editingWhitelistDomain = null
-            }
-        )
-    }
-
-    editingBlocklistRule?.let { rule ->
-        EditDomainDialog(
-            initialDomain = rule.domain,
-            onDismiss = { editingBlocklistRule = null },
-            onConfirm = { newDomain ->
-                viewModel.updateBlocklistDomain(rule, newDomain)
-                editingBlocklistRule = null
+    editingRule?.let { rule ->
+        EditFilterRuleDialog(
+            initialDomain = rule.param,
+            initialType = rule.type,
+            initialPolicy = rule.policy,
+            activeConfig = activeConfig,
+            allConfigs = allConfigs,
+            onDismiss = { editingRule = null },
+            onSave = { type, param, policy, configId ->
+                viewModel.updateProfileRule(
+                    oldRawLine = rule.rawLine,
+                    oldDomain = rule.param,
+                    type = type,
+                    param = param,
+                    policy = policy,
+                    targetConfigId = configId
+                )
+                editingRule = null
             }
         )
     }
 
     if (showImportDialog) {
-        ImportDomainsDialog(
+        ImportDomainsBottomSheet(
             initialIsAllow = pagerState.currentPage == 0,
             onDismiss = { showImportDialog = false },
             onImport = { domains, isAllow ->
                 viewModel.importDomains(domains, isAllow)
                 showImportDialog = false
             }
+        )
+    }
+
+    if (showRuleDocSheet) {
+        RuleTypesDocSheet(
+            onDismiss = { showRuleDocSheet = false }
         )
     }
 }

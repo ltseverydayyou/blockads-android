@@ -8,10 +8,8 @@ import app.pwhs.blockads.data.dao.CustomDnsRuleDao
 import app.pwhs.blockads.data.dao.DnsLogDao
 import app.pwhs.blockads.data.dao.FilterListDao
 import app.pwhs.blockads.data.dao.FirewallRuleDao
-import app.pwhs.blockads.data.dao.ProtectionProfileDao
 import app.pwhs.blockads.data.dao.WhitelistDomainDao
 import app.pwhs.blockads.data.datastore.AppPreferences
-import app.pwhs.blockads.data.entities.ProfileManager
 import app.pwhs.blockads.data.repository.FilterListRepository
 import app.pwhs.blockads.service.AdBlockVpnService
 import app.pwhs.blockads.service.IptablesManager
@@ -22,6 +20,7 @@ import app.pwhs.blockads.ui.event.UiEvent
 import app.pwhs.blockads.ui.keepHot
 import app.pwhs.blockads.ui.settle
 import app.pwhs.blockads.utils.CrashReportingManager
+import app.pwhs.blockads.worker.ConfigUpdateScheduler
 import app.pwhs.blockads.worker.DailySummaryScheduler
 import app.pwhs.blockads.worker.FilterUpdateScheduler
 import io.mockk.Runs
@@ -62,9 +61,10 @@ class SettingsViewModelTest {
 
     @Before
     fun setUp() {
-        mockkObject(ServiceController, FilterUpdateScheduler, DailySummaryScheduler, CrashReportingManager, IptablesManager)
+        mockkObject(ServiceController, FilterUpdateScheduler, ConfigUpdateScheduler, DailySummaryScheduler, CrashReportingManager, IptablesManager)
         every { ServiceController.requestRestart(any()) } just Runs
         coEvery { FilterUpdateScheduler.scheduleFilterUpdate(any(), any()) } just Runs
+        coEvery { ConfigUpdateScheduler.scheduleConfigUpdate(any(), any()) } just Runs
         every { DailySummaryScheduler.scheduleDailySummary(any()) } just Runs
         every { DailySummaryScheduler.cancelDailySummary(any()) } just Runs
         every { CrashReportingManager.toggleSentry(any(), any()) } just Runs
@@ -80,8 +80,6 @@ class SettingsViewModelTest {
         whitelistDomainDao = mockk<WhitelistDomainDao>(relaxed = true),
         filterListDao = mockk<FilterListDao>(relaxed = true),
         customDnsRuleDao = mockk<CustomDnsRuleDao>(relaxed = true),
-        profileDao = mockk<ProtectionProfileDao>(relaxed = true),
-        profileManager = mockk<ProfileManager>(relaxed = true),
         firewallRuleDao = mockk<FirewallRuleDao>(relaxed = true),
         application = app,
     )

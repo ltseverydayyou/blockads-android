@@ -1,6 +1,13 @@
 package app.pwhs.blockads.desktop
 
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,10 +36,11 @@ enum class RootTab(val label: String, val icon: ImageVector) {
     Home("Home", BlockAdsIcons.Home),
     Filters("Filters", BlockAdsIcons.Shield),
     DomainRules("Rules", BlockAdsIcons.Crown),
+    Applications("Apps", Icons.Default.Apps),
     Settings("Settings", BlockAdsIcons.Settings),
 }
 
-enum class DetailPage { Logs, Statistics, Profiles }
+enum class DetailPage { Logs, Statistics, Profiles, Web }
 
 @Composable
 fun BlockAdsDesktopApp(state: DesktopState) {
@@ -82,10 +90,12 @@ fun BlockAdsDesktopApp(state: DesktopState) {
         return
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 840.dp
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (detail == null) {
+            if (detail == null && !wide) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     RootTab.entries.forEach { tab ->
                         NavigationBarItem(
@@ -105,10 +115,30 @@ fun BlockAdsDesktopApp(state: DesktopState) {
             }
         },
     ) { padding ->
+      Row(Modifier.fillMaxSize()) {
+        if (wide) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+            Spacer(Modifier.height(20.dp))
+            Icon(BlockAdsIcons.Shield, "BlockAds", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+            Text("BlockAds", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(28.dp))
+            RootTab.entries.forEach { tab ->
+                NavigationRailItem(
+                    selected = currentTab == tab && detail == null,
+                    colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    onClick = { detail = null; currentTab = tab },
+                    icon = { Icon(tab.icon, tab.label, Modifier.size(24.dp)) },
+                    label = if (state.settings.showNavigationLabels) { { Text(tab.label) } } else null,
+                    alwaysShowLabel = state.settings.showNavigationLabels,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
         when (detail) {
             DetailPage.Logs -> LogsScreen(state, padding, onBack = { detail = null })
             DetailPage.Statistics -> StatisticsScreen(state, padding, onBack = { detail = null })
             DetailPage.Profiles -> ProfilesScreen(state, padding, onBack = { detail = null })
+            DetailPage.Web -> WebScreen(state, padding, onBack = { detail = null })
             null -> when (currentTab) {
                 RootTab.Home -> HomeScreen(
                     state = state,
@@ -116,11 +146,16 @@ fun BlockAdsDesktopApp(state: DesktopState) {
                     onLogs = { detail = DetailPage.Logs },
                     onStatistics = { detail = DetailPage.Statistics },
                     onProfiles = { detail = DetailPage.Profiles },
+                    onWeb = { detail = DetailPage.Web },
                 )
                 RootTab.Filters -> FiltersScreen(state, padding)
                 RootTab.DomainRules -> DomainRulesScreen(state, padding)
-                RootTab.Settings -> SettingsScreen(state, padding, onOpenFilters = { currentTab = RootTab.Filters })
+                RootTab.Applications -> ApplicationsScreen(state, padding)
+                RootTab.Settings -> SettingsScreen(state, padding, onOpenFilters = { currentTab = RootTab.Filters }, onWeb = { detail = DetailPage.Web }, onApps = { currentTab = RootTab.Applications })
             }
         }
     }
 }
+    }
+    }
+    }

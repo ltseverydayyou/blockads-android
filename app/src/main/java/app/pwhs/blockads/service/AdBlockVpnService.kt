@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import app.pwhs.blockads.data.dao.ConfigDao
 import app.pwhs.blockads.data.dao.DnsLogDao
 import app.pwhs.blockads.data.dao.FirewallRuleDao
 import app.pwhs.blockads.data.datastore.AppPreferences
@@ -97,8 +98,10 @@ class AdBlockVpnService : VpnService() {
     private lateinit var connectionSupervisor: VpnConnectionSupervisor
     private lateinit var engineCoordinator: VpnEngineCoordinator
     private lateinit var firewallRuleDao: FirewallRuleDao
+    private lateinit var configDao: ConfigDao
     private lateinit var appNameResolver: AppNameResolver
     private lateinit var session: VpnSessionController
+    private lateinit var geoIpManager: app.pwhs.blockads.data.geoip.GeoIpManager
 
     val connectingPhase: String get() = if (::session.isInitialized) session.connectingPhase else ""
 
@@ -111,11 +114,13 @@ class AdBlockVpnService : VpnService() {
         appPrefs = koin.get()
         dnsLogDao = koin.get()
         firewallRuleDao = koin.get()
+        configDao = koin.get()
+        geoIpManager = koin.get()
 
         appNameResolver = AppNameResolver(this)
         batteryMonitor = BatteryMonitor(this)
         notificationHelper = NotificationHelper(this, appPrefs)
-        vpnNotificationManager = VpnNotificationManager(this)
+        vpnNotificationManager = VpnNotificationManager(applicationContext)
         tunnelBuilder = VpnTunnelBuilder(this, appPrefs)
         engineCoordinator = VpnEngineCoordinator(this, appPrefs, filterRepo, firewallRuleDao)
 
@@ -136,7 +141,7 @@ class AdBlockVpnService : VpnService() {
             batteryMonitor = batteryMonitor,
             isRunningProvider = { isRunning },
             isIdleProvider = { !isRunning && !isConnecting && !isRestarting && !isStopping },
-            socketProtector = { fd -> protect(fd) },
+            socketProtector = { socket -> protect(socket) },
             isEngineRunning = { goTunnelAdapter.isEngineRunning() },
             onTearDownForRestart = { session.tearDownForRestart() },
             onStartVpn = { session.startFromSupervisor() },
@@ -152,10 +157,19 @@ class AdBlockVpnService : VpnService() {
                 }
             },
             onPhysicalNetworkLostChanged = { lost -> session.onPhysicalNetworkLostChanged(lost) },
-            onNetworkActiveChanged = { network ->
+            onNetworkActiveChanged = { _ ->
                 try {
-                    setUnderlyingNetworks(if (network != null) arrayOf(network) else null)
-                    Timber.d("Updated underlying network: $network")
+                    // Always set underlying networks to null so Android OS dynamically uses the
+                    // system default network (Wi-Fi, Cellular, etc.). Passing an explicit single-network
+                    // array locks the VPN to that transport, causing Samsung OneUI and Android SystemUI
+                    // to hide the Wi-Fi icon when turning on Wi-Fi while on mobile data.
+                    setUnderlyingNetworks(null)
+                    Timber.d("Reset underlying network to system default (null)")
+                    if (isRunning && ::goTunnelAdapter.isInitialized) {
+                        serviceScope.launch {
+                            engineCoordinator.reloadDns(goTunnelAdapter)
+                        }
+                    }
                 } catch (e: Exception) {
                     Timber.w(e, "Failed to set underlying network")
                 }
@@ -186,27 +200,64 @@ class AdBlockVpnService : VpnService() {
                 if (::goTunnelAdapter.isInitialized) goTunnelAdapter.setBlockDohBypass(enabled)
             }
         }
+        serviceScope.launch {
+            appPrefs.blockWebRtcLeak.collect { enabled ->
+                if (::goTunnelAdapter.isInitialized) goTunnelAdapter.setBlockWebRtc(enabled)
+            }
+        }
+        serviceScope.launch {
+            kotlinx.coroutines.flow.combine(
+                appPrefs.useSystemDnsOnTrustedEnabled,
+                appPrefs.trustedSsids
+            ) { enabled, ssids -> enabled to ssids }
+                .collect {
+                    if (isRunning && ::goTunnelAdapter.isInitialized) {
+                        engineCoordinator.reloadDns(goTunnelAdapter)
+                    }
+                }
+        }
+        serviceScope.launch {
+            configDao.getActiveFlow().collect { activeConfig ->
+                if (::goTunnelAdapter.isInitialized) {
+                    val count = goTunnelAdapter.setRulesetConfig(activeConfig?.content ?: "")
+                    Timber.d("Active ruleset config updated in Go engine: %s (%d rules)", activeConfig?.name, count)
+                }
+            }
+        }
+        serviceScope.launch {
+            geoIpManager.updateEvents.collect {
+                if (::goTunnelAdapter.isInitialized) {
+                    Timber.i("GeoIP database updated on disk, reloading Go engine")
+                    goTunnelAdapter.reloadGeoIp()
+                }
+            }
+        }
     }
+
+    private var isPaused = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val startedFromBoot = intent?.getBooleanExtra(EXTRA_STARTED_FROM_BOOT, false) ?: false
         return when (intent?.action) {
-            ACTION_STOP -> { session.stop(); START_NOT_STICKY }
+            ACTION_STOP -> { isPaused = false; session.stop(); START_NOT_STICKY }
             ACTION_PAUSE_1H -> { pauseVpn(); START_NOT_STICKY }
-            ACTION_RESTART -> { session.restart(); START_STICKY }
-            else -> { session.start(startedFromBoot); START_STICKY }
+            ACTION_RESTART -> { isPaused = false; session.restart(); START_STICKY }
+            else -> { isPaused = false; session.start(startedFromBoot); START_STICKY }
         }
     }
 
     private fun pauseVpn() {
         Timber.d("Pausing VPN for 1 hour")
+        isPaused = true
         WorkManager.getInstance(this).enqueueUniqueWork(
             VpnResumeWorker.WORK_NAME,
             androidx.work.ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<VpnResumeWorker>().setInitialDelay(1, TimeUnit.HOURS).build()
         )
-        session.stop(showStoppedNotification = false)
-        vpnNotificationManager.showPausedNotification()
+        session.stop(
+            showStoppedNotification = false,
+            onStopped = { vpnNotificationManager.showPausedNotification() }
+        )
     }
 
     override fun onRevoke() {
@@ -236,6 +287,7 @@ class AdBlockVpnService : VpnService() {
     }
 
     private fun updateNotification() {
+        if (status.state.value == VpnState.STOPPED) return
         val notification = buildCurrentNotification()
         vpnNotificationManager.updateNotification(notification)
         AdBlockWidgetProvider.sendUpdateBroadcast(this)

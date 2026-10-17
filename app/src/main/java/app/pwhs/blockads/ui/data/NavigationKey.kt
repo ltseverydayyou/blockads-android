@@ -47,9 +47,6 @@ data class FilterDetailKey(val filterId: Long) : NavKey
 data object AboutKey : NavKey
 
 @Serializable
-data object WhiteListAppKey : NavKey
-
-@Serializable
 data object AppManagementKey : NavKey
 
 @Serializable
@@ -61,12 +58,11 @@ data object AppearanceKey : NavKey
 @Serializable
 data object DomainRulesKey : NavKey
 
-
-@Serializable
-data object CustomRuleKey : NavKey
-
 @Serializable
 data object WireGuardImportKey : NavKey
+
+@Serializable
+data object ProxyVpnKey : NavKey
 
 @Serializable
 data class WireGuardEditKey(val profileId: String) : NavKey
@@ -82,3 +78,6 @@ data object ElementRulesKey : NavKey
 
 @Serializable
 data object CertInstallationWizardKey : NavKey
+
+@Serializable
+data object GeoIpKey : NavKey

@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import app.pwhs.blockads.data.dao.CustomDnsRuleDao
 import app.pwhs.blockads.data.dao.DnsLogDao
 import app.pwhs.blockads.data.dao.FilterListDao
-import app.pwhs.blockads.data.dao.ProtectionProfileDao
 import app.pwhs.blockads.data.dao.WhitelistDomainDao
 import app.pwhs.blockads.data.datastore.AppPreferences
 import app.pwhs.blockads.data.entities.FilterList
@@ -58,6 +57,7 @@ class HomeViewModelTest {
     private val lastSeen = MutableStateFlow(0L)
     private val milestonesOn = MutableStateFlow(true)
     private val domainCount = MutableStateFlow(0)
+    private val vpnRevokedByAnotherApp = MutableStateFlow(false)
 
     private val appPrefs: AppPreferences = mockk(relaxed = true) {
         every { routingMode } returns this@HomeViewModelTest.routingMode
@@ -65,6 +65,7 @@ class HomeViewModelTest {
         every { pausedTrustedSsid } returns flowOf("Home")
         every { lastSeenMilestoneDialog } returns lastSeen
         every { milestoneNotificationsEnabled } returns milestonesOn
+        every { vpnRevokedByAnotherApp } returns this@HomeViewModelTest.vpnRevokedByAnotherApp
     }
     private val dnsLogDao: DnsLogDao = mockk(relaxed = true) {
         every { getBlockedCount() } returns blocked
@@ -88,12 +89,15 @@ class HomeViewModelTest {
     }
     private val customDnsRuleDao: CustomDnsRuleDao = mockk(relaxed = true)
 
+    private val context: android.content.Context = ApplicationProvider.getApplicationContext()
+
     private val vm by lazy {
         HomeViewModel(
+            context,
             appPrefs,
             dnsLogDao,
             repo,
-            mockk<ProtectionProfileDao>(relaxed = true),
+            mockk<app.pwhs.blockads.data.dao.ConfigDao>(relaxed = true),
             filterListDao,
             whitelistDomainDao,
             customDnsRuleDao
@@ -265,5 +269,11 @@ class HomeViewModelTest {
         coEvery { repo.loadAllEnabledFilters() } returns Result.failure(RuntimeException("corrupt trie"))
         vm.preloadFilter()
         assertTrue(vm.filterLoadFailed.value)
+    }
+
+    @Test
+    fun `dismissVpnRevokedWarning clears flag in app preferences`() {
+        vm.dismissVpnRevokedWarning()
+        coVerify { appPrefs.setVpnRevokedByAnotherApp(false) }
     }
 }

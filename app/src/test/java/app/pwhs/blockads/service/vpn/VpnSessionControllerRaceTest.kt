@@ -30,7 +30,6 @@ class VpnSessionControllerRaceTest {
         f.events.clear()
     }
 
-    @Ignore("known bug: stop during STARTING does not cancel the start job, which then ends RUNNING")
     @Test
     fun `stop during STARTING ends STOPPED`() = session { f ->
         f.configGate = CompletableDeferred()
@@ -44,7 +43,6 @@ class VpnSessionControllerRaceTest {
         assertEquals(VpnState.STOPPED, f.state)
     }
 
-    @Ignore("known bug: stop during the retry backoff lets the next attempt bring the session back to RUNNING")
     @Test
     fun `stop during retry backoff ends STOPPED`() = session { f ->
         f.tunnelResults += listOf(TunnelResult.Failure, f.success())
@@ -57,7 +55,6 @@ class VpnSessionControllerRaceTest {
         assertEquals(VpnState.STOPPED, f.state)
     }
 
-    @Ignore("known bug: stop during restart's cleanup delay is overridden when the delayed start runs")
     @Test
     fun `stop during a restart's cleanup delay ends STOPPED`() = session { f ->
         startRunning(f)
@@ -96,13 +93,16 @@ class VpnSessionControllerRaceTest {
     }
 
     @Test
-    fun `a revoke within 10s of establishing is ignored as stale`() = session { f ->
+    fun `a revoke right after establishing stops the session and marks revoked`() = session { f ->
         startRunning(f)
-        f.elapsed += 9_999
-        assertFalse(f.controller.onRevoke())
+        f.elapsed += 2_000
+        assertTrue(f.controller.onRevoke())
+        assertEquals(VpnState.STOPPED, f.state)
         advanceUntilIdle()
-        assertEquals(VpnState.RUNNING, f.state)
-        assertTrue(f.events.isEmpty())
+        assertEquals("revoked-notice", f.events.first())
+        assertTrue("stopForeground(remove=true)" in f.events)
+        assertFalse("stopped-notice" in f.events)
+        assertEquals(listOf(true, false), f.vpnEnabledWrites)
     }
 
     @Test
@@ -110,24 +110,12 @@ class VpnSessionControllerRaceTest {
         startRunning(f)
         f.elapsed += 10_000
         assertTrue(f.controller.onRevoke())
-        assertEquals(VpnState.STOPPING, f.state)
+        assertEquals(VpnState.STOPPED, f.state)
         advanceUntilIdle()
         assertEquals("revoked-notice", f.events.first())
         assertTrue("stopForeground(remove=true)" in f.events)
         assertFalse("stopped-notice" in f.events)
-        assertEquals(listOf(true, false, false), f.vpnEnabledWrites)
-        f.finalizeStops()
-        assertEquals(VpnState.STOPPED, f.state)
-    }
-
-    @Ignore("known bug: a genuine revoke (another VPN taking over) within 10s of establishing is swallowed")
-    @Test
-    fun `a genuine revoke right after establishing still stops the session`() = session { f ->
-        startRunning(f)
-        f.elapsed += 2_000
-        f.controller.onRevoke()
-        advanceUntilIdle()
-        assertTrue(f.state != VpnState.RUNNING)
+        assertEquals(listOf(true, false), f.vpnEnabledWrites)
     }
 
     @Test

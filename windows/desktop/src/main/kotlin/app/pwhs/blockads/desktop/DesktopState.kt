@@ -7,6 +7,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class DesktopState {
+    var apps by mutableStateOf<List<AppRule>>(emptyList())
+    var cert by mutableStateOf(CertificateInfo())
+    var dnsHistory by mutableStateOf<List<Float>>(emptyList())
+    var blockHistory by mutableStateOf<List<Float>>(emptyList())
+    var webHistory by mutableStateOf<List<Float>>(emptyList())
+    private var lastStats: Status? = null
     var status by mutableStateOf(Status())
     var settings by mutableStateOf(Settings())
     var filters by mutableStateOf<List<FilterList>>(emptyList())
@@ -46,9 +52,28 @@ class DesktopState {
         rules = BackendClient.rules()
         profiles = BackendClient.profiles()
         logs = BackendClient.logs().sortedByDescending { it.timestamp }
+        apps = BackendClient.apps()
     }
 
-    suspend fun refreshStatus() { status = BackendClient.status() }
+    suspend fun refreshStatus() {
+        val next = BackendClient.status()
+        val last = lastStats
+        if (last != null && next.running && last.running) {
+            dnsHistory = (dnsHistory + (next.stats.totalQueries - last.stats.totalQueries).coerceAtLeast(0).toFloat()).takeLast(20)
+            blockHistory = (blockHistory + (next.stats.blockedQueries - last.stats.blockedQueries).coerceAtLeast(0).toFloat()).takeLast(20)
+            webHistory = (webHistory + (next.web.received - last.web.received).coerceAtLeast(0).toFloat()).takeLast(20)
+        } else {
+            dnsHistory = emptyList(); blockHistory = emptyList(); webHistory = emptyList()
+        }
+        status = next
+        lastStats = next
+    }
+    suspend fun refreshApps() = action { apps = BackendClient.apps() }
+    suspend fun saveApp(rule: AppRule) = action { apps = BackendClient.saveApp(rule) }
+    suspend fun deleteApp(rule: AppRule) = action { apps = BackendClient.deleteApp(rule) }
+    suspend fun loadCertificate() = action { cert = BackendClient.certificate() }
+    suspend fun trustCertificate(trust: Boolean) = action { cert = BackendClient.trustCertificate(trust) }
+
     suspend fun refreshFilters() { filters = BackendClient.filters() }
     suspend fun refreshRules() { rules = BackendClient.rules() }
     suspend fun refreshLogs() { logs = BackendClient.logs().sortedByDescending { it.timestamp } }

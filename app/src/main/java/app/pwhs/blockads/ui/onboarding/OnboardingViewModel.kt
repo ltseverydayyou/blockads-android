@@ -6,7 +6,6 @@ import app.pwhs.blockads.data.datastore.AppPreferences
 import app.pwhs.blockads.data.entities.DnsProtocol
 import app.pwhs.blockads.data.entities.DnsProvider
 import app.pwhs.blockads.data.entities.DnsProviders
-import app.pwhs.blockads.ui.onboarding.data.ProtectionLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,15 +17,8 @@ class OnboardingViewModel(
     application: Application
 ) : AndroidViewModel(application) {
 
-    private val _selectedProtectionLevel = MutableStateFlow(ProtectionLevel.STANDARD)
-    val selectedProtectionLevel: StateFlow<ProtectionLevel> = _selectedProtectionLevel.asStateFlow()
-
     private val _selectedDnsProvider = MutableStateFlow(DnsProviders.SYSTEM)
     val selectedDnsProvider: StateFlow<DnsProvider> = _selectedDnsProvider.asStateFlow()
-
-    fun selectProtectionLevel(level: ProtectionLevel) {
-        _selectedProtectionLevel.value = level
-    }
 
     fun selectDnsProvider(provider: DnsProvider) {
         _selectedDnsProvider.value = provider
@@ -41,9 +33,6 @@ class OnboardingViewModel(
     }
 
     suspend fun completeOnboarding() {
-        // Save protection level
-        appPrefs.setProtectionLevel(_selectedProtectionLevel.value.name)
-
         // Save DNS provider
         val provider = _selectedDnsProvider.value
         appPrefs.setDnsProviderId(provider.id)
@@ -74,11 +63,17 @@ class OnboardingViewModel(
          */
         internal fun selectFallbackDns(primary: DnsProvider): DnsProvider {
             return when (primary.id) {
-                DnsProviders.QUAD9.id, DnsProviders.QUAD9_DOQ.id -> DnsProviders.ADGUARD
-                DnsProviders.ADGUARD.id -> DnsProviders.QUAD9
+                DnsProviders.QUAD9.id -> DnsProviders.QUAD9_DOQ
+                DnsProviders.QUAD9_DOQ.id -> DnsProviders.QUAD9
+                DnsProviders.DNSBUNKER.id -> DnsProviders.DNSBUNKER_DOQ
+                DnsProviders.DNSBUNKER_DOQ.id -> DnsProviders.DNSBUNKER
+                DnsProviders.CLOUDFLARE.id -> DnsProviders.CLOUDFLARE_ODOH
+                DnsProviders.CLOUDFLARE_ODOH.id -> DnsProviders.CLOUDFLARE
+                DnsProviders.OPENDNS.id -> DnsProviders.OPENDNS_FAMILY
+                DnsProviders.OPENDNS_FAMILY.id -> DnsProviders.OPENDNS
                 DnsProviders.SYSTEM.id -> DnsProviders.QUAD9
                 else -> DnsProviders.ALL_PROVIDERS.firstOrNull {
-                    it.id != primary.id
+                    it.id != primary.id && it.id != DnsProviders.SYSTEM.id
                 } ?: DnsProviders.QUAD9
             }
         }

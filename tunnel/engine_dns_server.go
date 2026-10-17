@@ -134,6 +134,32 @@ func (e *Engine) serveDNS(w dns.ResponseWriter, r *dns.Msg, appOverride string) 
 		}
 	}
 
+	// 1.5. Ruleset Filter Matching
+	if rMatcher := e.rulesetMatcher.Load(); rMatcher != nil {
+		var clientIP net.IP
+		if addr := w.RemoteAddr(); addr != nil {
+			switch a := addr.(type) {
+			case *net.UDPAddr:
+				clientIP = a.IP
+			case *net.TCPAddr:
+				clientIP = a.IP
+			default:
+				if host, _, err := net.SplitHostPort(addr.String()); err == nil {
+					clientIP = net.ParseIP(host)
+				}
+			}
+		}
+		policy, matchedRule := rMatcher.MatchNetIP(domain, clientIP)
+		policyUpper := strings.ToUpper(policy)
+		if strings.HasPrefix(policyUpper, "REJECT") {
+			e.standaloneBlock(w, r, "ruleset:"+matchedRule, appName, startTime)
+			return
+		} else if policyUpper == "DIRECT" && matchedRule != "FINAL" {
+			e.standaloneForward(w, r, appName, startTime)
+			return
+		}
+	}
+
 	// 2. SafeSearch / YouTube Check
 	ssResult := e.safeSearch.Check(domain, queryType)
 	if ssResult.Action == ActionRedirect {
@@ -246,16 +272,6 @@ func (e *Engine) lookupIP(domain string) (net.IP, error) {
 	// Use the full Resolve() pipeline (primary + fallback, respects DoH/DoT/DoQ)
 	resp, err := resolver.Resolve(rawQuery)
 	if err != nil {
-		// Primary + configured fallback both failed at the transport
-		// level. Try unfiltered public DNS over plain UDP so the MITM
-		// proxy doesn't have to fall through to Go's system resolver
-		// (which is unreliable on Android for VPN-excluded processes).
-		for _, server := range []string{"1.1.1.1:53", "8.8.8.8:53"} {
-			if ip, fbErr := resolver.ResolveARecord(domain, server); fbErr == nil && ip != nil {
-				logf("lookupIP: %s resolved via public fallback %s (primary err: %v)", domain, server, err)
-				return ip, nil
-			}
-		}
 		return nil, fmt.Errorf("resolve %s: %w", domain, err)
 	}
 
