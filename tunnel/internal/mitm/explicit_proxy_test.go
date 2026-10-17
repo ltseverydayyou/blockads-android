@@ -15,10 +15,11 @@ import (
 
 type webTestBlocker struct{}
 
-func (webTestBlocker) IsDomainBlocked(host string) bool { return host == "ads.test" }
-func (webTestBlocker) LookupIP(string) (net.IP, error)  { return net.ParseIP("127.0.0.1"), nil }
-func (webTestBlocker) IsDoHBlockingEnabled() bool       { return false }
-func (webTestBlocker) LogConnection(FlowID, int)        {}
+func (webTestBlocker) IsDomainBlocked(host string) bool              { return host == "ads.test" }
+func (webTestBlocker) LookupIP(string) (net.IP, error)               { return net.ParseIP("127.0.0.1"), nil }
+func (webTestBlocker) IsDoHBlockingEnabled() bool                    { return false }
+func (webTestBlocker) LogConnection(FlowID, int)                     {}
+func (webTestBlocker) DialProxy(net.IP, int) (net.Conn, bool, error) { return nil, false, nil }
 
 type webBypass bool
 

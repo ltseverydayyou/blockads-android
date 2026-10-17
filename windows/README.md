@@ -1,6 +1,6 @@
 # BlockAds for Windows
 
-Windows v2.0.0 follows upstream BlockAds Android v7.0.0 and incorporates upstream main through `de9b9f73` (2026-10-17). The Android application remains the original upstream application. The Windows port uses its Material 3 design, animated home background, live chart cards, filter catalog, DNS engine, HTTPS filtering helpers, cosmetic assets, and scriptlet runtime.
+Windows v2.0.0 follows upstream BlockAds Android v7.0.0. This repository incorporates upstream main through `2f9af788` (2026-10-17). The Android application remains the original upstream application. The Windows port uses its Material 3 design, animated home background, live chart cards, filter catalog, DNS engine, HTTPS filtering helpers, cosmetic assets, and scriptlet runtime.
 
 ## Build
 
