@@ -7,6 +7,10 @@ import (
 	"github.com/nqmgaming/blockads-tunnel/internal/geoip"
 	"github.com/nqmgaming/blockads-tunnel/internal/mitm"
 	"github.com/nqmgaming/blockads-tunnel/internal/packet"
+	"github.com/nqmgaming/blockads-tunnel/internal/proxy/hysteria2"
+	"github.com/nqmgaming/blockads-tunnel/internal/proxy/trojan"
+	"github.com/nqmgaming/blockads-tunnel/internal/proxy/vless"
+	"github.com/nqmgaming/blockads-tunnel/internal/proxy/vmess"
 	"github.com/nqmgaming/blockads-tunnel/internal/safesearch"
 	"github.com/nqmgaming/blockads-tunnel/internal/scriptlet"
 	"github.com/nqmgaming/blockads-tunnel/internal/shadowsocks"
@@ -93,6 +97,7 @@ var (
 	newMitmTcpHandler    = mitm.NewMitmTcpHandler
 	newMitmUdpHandler    = mitm.NewMitmUdpHandler
 	SetCosmeticCSS       = mitm.SetCosmeticCSS
+	SetRuleManifestJSON  = mitm.SetRuleManifestJSON
 	SetScriptletStore    = mitm.SetScriptletStore
 	SetScriptletsRuntime = mitm.SetScriptletsRuntime
 	ServeLocalAsset      = mitm.ServeLocalAsset
@@ -115,8 +120,10 @@ var (
 	BuildForwardedResponse = packet.BuildForwardedResponse
 	buildIPv4UDPPacket     = packet.BuildIPv4UDPPacket
 	buildIPv6UDPPacket     = packet.BuildIPv6UDPPacket
-	newPacketPipe          = packet.NewPacketPipe
-	isKnownPublicDoHIP     = mitm.IsKnownPublicDoHIP
+	newPacketPipe      = packet.NewPacketPipe
+	buildTCPReset      = packet.BuildTCPReset
+	isNullOrLoopbackIP = packet.IsNullOrLoopbackIP
+	isKnownPublicDoHIP = mitm.IsKnownPublicDoHIP
 )
 
 type ShadowsocksClient = shadowsocks.Client
@@ -131,3 +138,43 @@ func ParseShadowsocksURI(rawURI string) (string, error) {
 	return cfg.ToJSON(), nil
 }
 
+// ParseTrojanURI parses a trojan:// URI and returns its JSON configuration.
+func ParseTrojanURI(rawURI string) (string, error) {
+	cfg, err := trojan.ParseURI(rawURI)
+	if err != nil {
+		return "", err
+	}
+	return cfg.ToJSON(), nil
+}
+
+// ParseVlessURI parses a vless:// URI and returns its JSON configuration.
+func ParseVlessURI(rawURI string) (string, error) {
+	cfg, err := vless.ParseURI(rawURI)
+	if err != nil {
+		return "", err
+	}
+	return cfg.ToJSON(), nil
+}
+
+// ParseVmessURI parses a vmess:// URI and returns its JSON configuration.
+func ParseVmessURI(rawURI string) (string, error) {
+	cfg, err := vmess.ParseURI(rawURI)
+	if err != nil {
+		return "", err
+	}
+	return cfg.ToJSON(), nil
+}
+
+// ParseHysteria2URI parses a hysteria2:// or hy2:// URI and returns its JSON configuration.
+func ParseHysteria2URI(rawURI string) (string, error) {
+	cfg, err := hysteria2.ParseURI(rawURI)
+	if err != nil {
+		return "", err
+	}
+	return cfg.ToJSON(), nil
+}
+
+// SetModulesConfigJSON updates ActiveModuleStore with modules.json string.
+func SetModulesConfigJSON(jsonStr string) error {
+	return mitm.SetModulesConfigJSON(jsonStr)
+}

@@ -61,27 +61,11 @@ object JumpListManager {
                 )
                 val collection = ObjectCollection(collectionRef.value)
                 try {
-                    val linkRef = PointerByReference()
-                    COMUtils.checkRC(
-                        Ole32.INSTANCE.CoCreateInstance(
-                            clsidShellLink,
-                            Pointer.NULL,
-                            1,
-                            iidShellLinkW,
-                            linkRef,
-                        )
-                    )
-                    val link = ShellLink(linkRef.value)
-                    try {
-                        COMUtils.checkRC(link.setPath(executable))
-                        COMUtils.checkRC(link.setArguments("--toggle"))
-                        COMUtils.checkRC(link.setDescription("Toggle Ad Blocking"))
-                        setTaskTitle(link, "Toggle Ad Blocking")
-                        COMUtils.checkRC(link.setIconLocation(executable, 0))
-                        COMUtils.checkRC(collection.addObject(link.pointer))
-                    } finally {
-                        link.Release()
-                    }
+                    listOf(
+                        DesktopAction.ToggleProtection, null, DesktopAction.Filters, DesktopAction.Rules,
+                        DesktopAction.Apps, DesktopAction.Logs, DesktopAction.Web, DesktopAction.Settings,
+                        DesktopAction.CheckForUpdates,
+                    ).forEach { addTask(collection, executable, it) }
                     COMUtils.checkRC(destination.addUserTasks(collection.pointer))
                     COMUtils.checkRC(destination.commitList())
                 } finally {
@@ -99,26 +83,61 @@ object JumpListManager {
     }
 
 
+    private fun addTask(collection: ObjectCollection, executable: String, action: DesktopAction?) {
+        val linkRef = PointerByReference()
+        COMUtils.checkRC(
+            Ole32.INSTANCE.CoCreateInstance(clsidShellLink, Pointer.NULL, 1, iidShellLinkW, linkRef)
+        )
+        val link = ShellLink(linkRef.value)
+        try {
+            if (action == null) {
+                Memory(24).use { value ->
+                    value.clear()
+                    value.setShort(0, 11)
+                    value.setShort(8, -1)
+                    setTaskProperty(link, "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3} 6", value)
+                }
+            } else {
+                COMUtils.checkRC(link.setPath(executable))
+                COMUtils.checkRC(link.setArguments(action.argument))
+                COMUtils.checkRC(link.setDescription(action.label))
+                COMUtils.checkRC(link.setIconLocation(executable, 0))
+                setTaskTitle(link, action.label)
+            }
+            COMUtils.checkRC(collection.addObject(link.pointer))
+        } finally {
+            link.Release()
+        }
+    }
+
     private fun setTaskTitle(link: ShellLink, title: String) {
+        Memory(((title.length + 1) * 2).toLong()).use { text ->
+            text.setWideString(0, title)
+            Memory(24).use { value ->
+                value.clear()
+                value.setShort(0, 31)
+                value.setPointer(8, text)
+                setTaskProperty(link, "{F29F85E0-4FF9-1068-AB91-08002B27B3D9} 2", value)
+            }
+        }
+    }
+
+    private fun setTaskProperty(link: ShellLink, name: String, value: Memory) {
         val storeRef = PointerByReference()
         COMUtils.checkRC(link.QueryInterface(Guid.REFIID(iidPropertyStore), storeRef))
         val store = PropertyStore(storeRef.value)
         try {
-            val key = Memory(20).apply { clear() }
-            COMUtils.checkRC(Propsys.INSTANCE.PSPropertyKeyFromString(WString("{F29F85E0-4FF9-1068-AB91-08002B27B3D9} 2"), key))
-
-            val text = Memory(((title.length + 1) * 2).toLong()).apply { setWideString(0, title) }
-            val value = Memory(24).apply {
-                clear()
-                setShort(0, 31)
-                setPointer(8, text)
+            Memory(20).use { key ->
+                key.clear()
+                COMUtils.checkRC(Propsys.INSTANCE.PSPropertyKeyFromString(WString(name), key))
+                COMUtils.checkRC(store.setValue(key, value))
+                COMUtils.checkRC(store.commit())
             }
-            COMUtils.checkRC(store.setValue(key, value))
-            COMUtils.checkRC(store.commit())
         } finally {
             store.Release()
         }
     }
+
     private fun applicationExecutable(): String {
         val packaged = System.getProperty("jpackage.app-path")?.trim()?.takeIf { it.isNotEmpty() }
         val process = ProcessHandle.current().info().command().orElse(null)?.trim()?.takeIf { it.isNotEmpty() }

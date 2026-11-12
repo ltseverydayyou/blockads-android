@@ -84,6 +84,26 @@ func TestExplicitProxyHTTPFiltersAndBypasses(t *testing.T) {
 	}
 }
 
+func TestExplicitProxyAppliesDomainModules(t *testing.T) {
+	if err := ActiveModuleStore.UpdateFromJSON(`{"modules":[{"id":"test","enabled":true,"domains":["site.test"],"mock_paths":[{"pattern":"/module-ad","status":200,"body":"{}"}]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ActiveModuleStore.UpdateFromJSON("") })
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "upstream")
+	}))
+	t.Cleanup(up.Close)
+	_, port, _ := net.SplitHostPort(up.Listener.Addr().String())
+	p := NewExplicitProxy(nil, NewMitmFilter(), webTestBlocker{}, false, nil)
+	client := proxyClient(t, p, nil)
+	if code, body := readWeb(t, client, "http://site.test:"+port+"/module-ad"); code != 200 || body != "{}" {
+		t.Fatalf("domain module response: %d %s", code, body)
+	}
+	if code, body := readWeb(t, client, "http://other.test:"+port+"/module-ad"); code != 200 || body != "upstream" {
+		t.Fatalf("domain module affected another host: %d %s", code, body)
+	}
+}
+
 func TestExplicitProxyHTTPSFiltersWithSeparateTrust(t *testing.T) {
 	upCA, err := NewCertManager(t.TempDir())
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
-	"github.com/nqmgaming/blockads-tunnel/internal/shadowsocks"
 	"github.com/xjasonlyu/tun2socks/v2/core/adapter"
 )
 
@@ -79,40 +78,9 @@ func (b *bufferedTun) halt() { close(b.stop) }
 
 var _ io.ReadWriter = (*bufferedTun)(nil)
 
-// ─────────────────────────────────────────────────────────────────────────────
-// fulltunnel.go — dedicated FULL-NETWORK HTTPS-filtering data path.
-//
-// This is a separate, isolated engine mode from the DNS-only / WireGuard
-// modes. Where the legacy path bridges the TUN into the userspace stack
-// through DnsInterceptor + a bounded packetPipe (which deadlocks under
-// real browser load — the inbound queue fills, backpressure stalls every
-// flow), this path hands the TUN fd DIRECTLY to the gVisor stack, exactly
-// as tun2socks is designed to run:
-//
-//	 apps ─► TUN ─► gVisor stack (owns the fd; native flow control)
-//	                 ├─ TCP any        → MITM handler (browser) / passthrough
-//	                 ├─ UDP :53        → engine.ServeDNS (adblock + resolve)
-//	                 ├─ UDP :443 (br)  → drop (force TCP so HTTP/3 can't dodge MITM)
-//	                 └─ UDP other      → protected passthrough
-//
-// One dispatcher owns the TUN, reads AND writes it, so there is no
-// second reader, no pipe, no separate outbound-writer goroutine, and no
-// double-hop bottleneck. The legacy Start()/DnsInterceptor/packetPipe
-// path is left completely untouched and still serves the current modes;
-// StartFull is only entered when the app selects full-network filtering.
-// ─────────────────────────────────────────────────────────────────────────────
-
 // StartFull runs the engine in full-network capture mode. The gVisor
 // stack reads the TUN fd directly and terminates every flow in userspace.
-// StartStackMitm MUST have been called first to initialise the MITM CA +
-// filter. Blocks until Stop() is called.
-//
-// gomobile usage (Kotlin), when full-network HTTPS filtering is on:
-//
-//	engine.setUseTcpStack(true)          // (informational; not used by StartFull)
-//	engine.startStackMitm(certDir)       // CA + filter
-//	engine.setMitmAllowedUIDs(uids)
-//	engine.startFull(fd, protector)      // instead of engine.start(...)
+// Blocks until Stop() is called.
 func (e *Engine) StartFull(fd int, protector SocketProtector) {
 	e.mu.Lock()
 	if e.running {
@@ -142,12 +110,18 @@ func (e *Engine) StartFull(fd int, protector SocketProtector) {
 	done := make(chan struct{})
 	e.fullTunnelDone = done
 
-	// If Shadowsocks outbound is configured, ensure it uses the live protectFn
+	// Ensure active proxy client uses the live protectFn
+	if pc := e.proxyClient.Load(); pc != nil && *pc != nil {
+		(*pc).SetProtectFn(protectFn)
+		logf("StartFull: Proxy outbound (%s) active via %s", (*pc).Protocol(), (*pc).ServerAddress())
+	}
 	if client := e.ssClient.Load(); client != nil && client.Config() != nil {
-		if newClient, err := shadowsocks.NewClient(client.Config(), protectFn); err == nil {
-			e.ssClient.Store(newClient)
-			logf("StartFull: Shadowsocks outbound active via %s", newClient.ServerAddress())
-		}
+		client.SetProtectFn(protectFn)
+		logf("StartFull: Shadowsocks outbound active via %s", client.ServerAddress())
+	}
+	if mgr := e.tsManager.Load(); mgr != nil {
+		mgr.SetProtectFn(protectFn)
+		_ = mgr.StartSession("blockads-android")
 	}
 	e.mu.Unlock()
 
@@ -257,24 +231,30 @@ func newFullTunnelUdpHandler(engine *Engine, filter *MitmFilter, uidr UIDResolve
 		}
 		engine.logConnection(flow, ProtocolUDP)
 
-		// When Shadowsocks is active, drop QUIC (UDP 443) so browsers fall back to TCP through the proxy.
-		if engine.ssClient.Load() != nil && flow.serverPort == 443 {
+		// When Proxy (Shadowsocks, Trojan, VLESS) or Tailscale peer routing is active, drop QUIC (UDP 443)
+		// so browsers fall back to TCP through the tunnel.
+		if (engine.proxyClient.Load() != nil || engine.ssClient.Load() != nil || engine.matchTailscalePeer(flow.serverIP)) && flow.serverPort == 443 {
 			_ = conn.Close()
 			return
 		}
 
+		if udpRemote, used, err := engine.dialTailscaleUDP(flow.serverIP, flow.serverPort); used {
+			defer conn.Close()
+			if err != nil {
+				return
+			}
+			defer udpRemote.Close()
+			bidiCopyFlow(conn, udpRemote)
+			return
+		}
+
 		// Browser QUIC (UDP 443): drop to force TCP TLS for MITM — ONLY
-		// when HTTP/3 filtering is enabled from the UI. Default off →
-		// relay QUIC so pages load fully. DNS-level blocking still applies
-		// either way.
-		if engine.quicDrop.Load() && flow.serverPort == 443 {
-			if filter != nil && filter.HasAllowedUIDs() {
-				uid := resolveFlowUID(uidr, ProtocolUDP, flow)
-				if uid == UIDUnknown || filter.IsUIDAllowed(uid) {
-					_ = conn.Close()
-					return
-				}
-			} else {
+		// when MITM is active and HTTP/3 filtering is enabled from the UI.
+		// Default off → relay QUIC so pages load fully. DNS-level blocking
+		// still applies either way.
+		if engine.quicDrop.Load() && filter != nil && filter.HasAllowedUIDs() && flow.serverPort == 443 {
+			uid := resolveFlowUID(uidr, ProtocolUDP, flow)
+			if uid != UIDUnknown && filter.IsUIDAllowed(uid) {
 				_ = conn.Close()
 				return
 			}
@@ -329,10 +309,9 @@ func isStunPort(port int) bool {
 }
 
 func relayDirectFromFlow(clientConn net.Conn, flow flowID, engine *Engine, protectFn func(fd int) bool) {
-	if ss := engine.ssClient.Load(); ss != nil {
-		remote, err := ss.DialTCP(flow.serverIP, flow.serverPort)
+	if remote, used, err := engine.DialProxy(flow.serverIP, flow.serverPort); used {
 		if err != nil {
-			logf("[FullTunnel] shadowsocks dial %s:%d via %s failed: %v", flow.serverIP, flow.serverPort, ss.ServerAddress(), err)
+			logf("[FullTunnel] proxy dial %s:%d failed: %v", flow.serverIP, flow.serverPort, err)
 			return
 		}
 		defer remote.Close()

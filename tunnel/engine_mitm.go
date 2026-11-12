@@ -12,7 +12,10 @@ import (
 
 const defaultTunMTU = 1500
 
-var localAssetSynthIP = net.IPv4(198, 51, 100, 1)
+var (
+	localAssetSynthIP   = net.IPv4(64, 29, 17, 100)
+	localAssetSynthIPv6 = net.ParseIP("2606:4700::100")
+)
 
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
@@ -124,7 +127,7 @@ func (e *Engine) startTcpStackParallel() error {
 		// Phase D path — MITM handler applies the full filtering flow.
 		stack.SetTcpHandler(newMitmTcpHandler(certMgr, filter, e, uidr, protectFn))
 		// Drop browser QUIC so HTTP/3 can't bypass the TCP-TLS MITM.
-		stack.SetUdpHandler(newMitmUdpHandler(filter, uidr, newProtectedUdpHandler(uidr, protectFn)))
+		stack.SetUdpHandler(newMitmUdpHandler(filter, uidr, e.quicDrop.Load, newProtectedUdpHandler(uidr, protectFn)))
 		logf("TcpIpStack: MITM handler registered (TCP + QUIC-suppressing UDP)")
 	} else {
 		// Phase C default — direct-dial passthrough, no MITM.
@@ -234,7 +237,7 @@ func (e *Engine) SetMitmAllowedUIDs(uidsCsv string) {
 		return
 	}
 
-	var uids []int
+	uids := make([]int, 0)
 	for _, s := range strings.Split(uidsCsv, ",") {
 		s = strings.TrimSpace(s)
 		if s == "" {
@@ -310,6 +313,11 @@ func (e *Engine) SetScriptletRules(content string) {
 //	engine.setCosmeticCSS(css)
 func (e *Engine) SetCosmeticCSS(css string) {
 	SetCosmeticCSS(css)
+}
+
+// SetRuleManifestJSON sets the dynamic per-domain modules and interception rules from JSON.
+func (e *Engine) SetRuleManifestJSON(jsonStr string) error {
+	return SetRuleManifestJSON(jsonStr)
 }
 
 // SetScriptletsRuntime sets the custom scriptlets JS (from browser_rules.json)
@@ -458,4 +466,9 @@ func (e *Engine) LogConnection(flow mitm.FlowID, protocol int) {
 		serverIP:   flow.ServerIP(),
 		serverPort: int(flow.ServerPort()),
 	}, protocol)
+}
+
+// SetModulesConfig loads the modular rules configuration JSON (modules.json).
+func (e *Engine) SetModulesConfig(jsonStr string) error {
+	return SetModulesConfigJSON(jsonStr)
 }

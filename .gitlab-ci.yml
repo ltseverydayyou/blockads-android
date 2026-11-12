@@ -5,16 +5,7 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "web"'
 
 variables:
-  RELEASE_TAG: windows-v2.0.0
-  RELEASE_TITLE: BlockAds for Windows v2.0.0
   RELEASE_PACKAGE: blockads-windows
-  RELEASE_NOTES: >-
-    Windows v2.0.0 follows upstream Android v7.0.0 and its current Material 3 interface.
-    Adds local HTTP/HTTPS URL filtering, cosmetic CSS, scriptlets, Windows executable firewall rules,
-    and per-app web-filter bypass. HTTPS filtering requires installing this PC's local certificate
-    from the Web filtering screen. Includes native proxy backup/recovery and measured traffic statistics.
-    Apps that ignore the Windows proxy or system DNS can bypass parts of protection.
-    SHA-256 checksums accompany both downloads.
 
 build-windows:
   stage: build
@@ -29,8 +20,8 @@ build-windows:
     - powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-gitlab.ps1
   artifacts:
     paths:
-      - windows/dist/BlockAds-Windows-Setup-v2.0.0.exe
-      - windows/dist/BlockAds-Windows-Portable-v2.0.0.zip
+      - windows/dist/BlockAds-Windows-Setup-v*.exe
+      - windows/dist/BlockAds-Windows-Portable-v*.zip
     expire_in: 7 days
 
 publish-windows:

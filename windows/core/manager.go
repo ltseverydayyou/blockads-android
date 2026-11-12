@@ -273,7 +273,9 @@ func (m *Manager) configureEngineWithSettings(e *tunnel.Engine, s Settings) erro
 		}
 	}
 	if s.WebFilteringEnabled {
-		configureWebRules(e)
+		if err := configureWebRules(e); err != nil {
+			return fmt.Errorf("could not load bundled web rules: %w", err)
+		}
 	}
 	return nil
 }

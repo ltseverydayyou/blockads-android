@@ -119,12 +119,15 @@ val BlockAdsTypography = Typography(
     labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
 )
 @Composable
+internal fun blockAdsDarkTheme(themeMode: String): Boolean = when (themeMode) {
+    "dark" -> true
+    "light" -> false
+    else -> isSystemInDarkTheme()
+}
+
+@Composable
 fun BlockadsTheme(themeMode: String, accentColor: String, content: @Composable () -> Unit) {
-    val darkTheme = when (themeMode) {
-        "dark" -> true
-        "light" -> false
-        else -> isSystemInDarkTheme()
-    }
+    val darkTheme = blockAdsDarkTheme(themeMode)
     val (primary, dim) = accentPair(accentColor)
     val scheme = if (darkTheme) {
         DarkColorScheme.copy(primary = primary, primaryContainer = dim)

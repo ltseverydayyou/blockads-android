@@ -1,108 +1,75 @@
 package app.pwhs.blockads.desktop
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import java.awt.EventQueue
-import java.awt.MenuItem
-import java.awt.PopupMenu
 import java.awt.SystemTray
 import java.awt.Toolkit
 import java.awt.TrayIcon
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 
-object TrayManager {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var trayIcon: TrayIcon? = null
-    private var statusItem: MenuItem? = null
-    private var toggleItem: MenuItem? = null
-    private var pollingJob: Job? = null
+internal object TrayManager {
+    private var icon: TrayIcon? = null
+    private var menu: TrayMenu? = null
+    private var status = TrayStatus("Connecting to BlockAds…", false, false)
 
-    fun install(onOpen: () -> Unit, onExit: () -> Unit) {
-        if (!SystemTray.isSupported() || trayIcon != null) return
-
-        val imageUrl = TrayManager::class.java.getResource("/tray.png")
-            ?: error("Bundled tray.png is missing")
-        val image = Toolkit.getDefaultToolkit().getImage(imageUrl)
-        val popup = PopupMenu()
-
-        val status = MenuItem("Status: Checking...").apply { isEnabled = false }
-        val toggle = MenuItem("Toggle Ad Blocking")
-        val open = MenuItem("Open BlockAds")
-        val exit = MenuItem("Exit and stop protection")
-
-        popup.add(status)
-        popup.add(toggle)
-        popup.addSeparator()
-        popup.add(open)
-        popup.add(exit)
-
-        val icon = TrayIcon(image, "BlockAds", popup).apply {
-            isImageAutoSize = true
-            addActionListener { onOpen() }
-        }
-
-        toggle.addActionListener {
-            scope.launch {
-                runCatching {
-                    BackendClient.ensureRunning()
-                    val current = BackendClient.status()
-                    if (current.running) BackendClient.stopProtection() else BackendClient.startProtection()
-                    refreshStatus()
-                }
+    fun install(darkTheme: () -> Boolean, onAction: (DesktopAction) -> Unit): Boolean {
+        if (!SystemTray.isSupported()) return false
+        onEventQueue {
+            if (icon != null) return@onEventQueue
+            val imageUrl = checkNotNull(TrayManager::class.java.getResource("/tray.png"))
+            val image = Toolkit.getDefaultToolkit().getImage(imageUrl)
+            val tray = TrayIcon(image, "BlockAds · ${status.label}").apply {
+                isImageAutoSize = true
+                addActionListener { onAction(DesktopAction.Open) }
+                addMouseListener(object : MouseAdapter() {
+                    override fun mouseReleased(event: MouseEvent) {
+                        if (event.button != MouseEvent.BUTTON3 && !event.isPopupTrigger) return
+                        menu?.dispose()
+                        menu = TrayMenu(event.point, darkTheme(), status, onAction).apply { isVisible = true }
+                    }
+                })
             }
+            SystemTray.getSystemTray().add(tray)
+            icon = tray
         }
-        open.addActionListener { onOpen() }
-        exit.addActionListener {
-            remove()
-            onExit()
-        }
-
-        if (EventQueue.isDispatchThread()) SystemTray.getSystemTray().add(icon)
-        else EventQueue.invokeAndWait { SystemTray.getSystemTray().add(icon) }
-        trayIcon = icon
-        statusItem = status
-        toggleItem = toggle
-
-        pollingJob?.cancel()
-        pollingJob = scope.launch {
-            while (isActive) {
-                refreshStatus()
-                delay(1500)
-            }
-        }
+        return true
     }
 
-    private suspend fun refreshStatus() {
-        val status = runCatching { BackendClient.status() }.getOrNull()
-        val running = status?.running == true
-        val known = status != null
-        EventQueue.invokeLater {
-            statusItem?.label = when {
-                !known -> "Status: Core unavailable"
-                running -> "Status: Protected"
-                else -> "Status: Unprotected"
-            }
-            toggleItem?.label = if (running) "Turn Off Ad Blocking" else "Turn On Ad Blocking"
-            trayIcon?.toolTip = when {
-                !known -> "BlockAds - Core unavailable"
-                running -> "BlockAds - Protected"
-                else -> "BlockAds - Unprotected"
-            }
-        }
+    fun update(next: TrayStatus) = onEventQueue {
+        status = next
+        icon?.toolTip = "BlockAds · ${next.label}"
+        menu?.takeIf { it.isVisible }?.update(next)
     }
 
-    fun remove() {
-        pollingJob?.cancel()
-        pollingJob = null
-        trayIcon?.let { icon ->
-            EventQueue.invokeLater { SystemTray.getSystemTray().remove(icon) }
+    fun showError(text: String) = onEventQueue {
+        icon?.displayMessage("BlockAds", text, TrayIcon.MessageType.ERROR)
+    }
+
+    fun remove() = onEventQueue {
+        menu?.dispose()
+        menu = null
+        icon?.let { SystemTray.getSystemTray().remove(it) }
+        icon = null
+    }
+
+    private fun onEventQueue(action: () -> Unit) {
+        if (EventQueue.isDispatchThread()) action() else EventQueue.invokeAndWait(action)
+    }
+}
+
+internal data class TrayStatus(val label: String, val active: Boolean, val canToggle: Boolean) {
+    companion object {
+        fun from(status: Status, loading: Boolean, busy: Boolean): TrayStatus {
+            val label = when {
+                loading -> "Connecting to BlockAds…"
+                status.starting -> "Starting protection…"
+                status.pausedTrusted -> "Paused on trusted network"
+                status.running -> "Protection on"
+                status.version.isBlank() -> "Core unavailable"
+                status.error.isNotBlank() -> "Protection unavailable"
+                else -> "Protection off"
+            }
+            return TrayStatus(label, status.running, !loading && !busy && !status.starting)
         }
-        trayIcon = null
-        statusItem = null
-        toggleItem = null
     }
 }

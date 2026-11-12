@@ -40,22 +40,26 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private data class Choice(val value: String, val label: String)
@@ -64,6 +68,13 @@ private data class Choice(val value: String, val label: String)
 @Composable
 fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: () -> Unit, onWeb: () -> Unit, onApps: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    LaunchedEffect(state.revealUpdateSettings) {
+        if (state.revealUpdateSettings) {
+            scroll.scrollTo(snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE })
+            state.revealUpdateSettings = false
+        }
+    }
     var chooserTitle by remember { mutableStateOf<String?>(null) }
     var chooserChoices by remember { mutableStateOf<List<Choice>>(emptyList()) }
     var chooserSelected by remember { mutableStateOf("") }
@@ -82,7 +93,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp),
         ) {
             SectionHeader("Protection", "Configure how BlockAds protects this PC.")
             SectionCard {
@@ -193,7 +204,17 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
 
             Spacer(Modifier.height(24.dp))
             Text("BlockAds for Windows", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Windows v2.0.0 · Based on BlockAds Android v7.0.0 by Nguyen Quang Minh. Uses its current Material 3 design, DNS engine, and web filters.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text("Windows v${WindowsVersion.current} · Based on BlockAds Android v${WindowsVersion.upstream} by Nguyen Quang Minh.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { scope.launch { state.checkForUpdate() } },
+                enabled = !state.checkingForUpdate,
+            ) {
+                Text(if (state.checkingForUpdate) "Checking for updates…" else "Check for updates")
+            }
+            state.updateStatus?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
             Spacer(Modifier.height(120.dp))
         }
     }

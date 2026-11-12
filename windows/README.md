@@ -1,6 +1,6 @@
 # BlockAds for Windows
 
-Windows v2.0.0 follows upstream BlockAds Android v7.0.0. This repository incorporates upstream main through `2f9af788` (2026-10-17). The Android application remains the original upstream application. The Windows port uses its Material 3 design, animated home background, live chart cards, filter catalog, DNS engine, HTTPS filtering helpers, cosmetic assets, and scriptlet runtime.
+Windows v2.1.0 uses the shared Go engine and modular web filtering rules from BlockAds Android v7.1.2 (`e244bcb`). The desktop app uses Windows DNS, proxy, and firewall controls.
 
 ## Build
 
@@ -10,7 +10,15 @@ From the repository root:
 powershell -ExecutionPolicy Bypass -File .\windows\build.ps1
 ```
 
-The script pins the compatible Go toolchain, synchronizes bundled assets from the Android sources, tests and builds the backend, runs desktop tests, and creates the installer and portable ZIP in `windows/dist/`.
+The script pins Go 1.26.1, tests and builds the backend with the bundled filters, runs desktop tests, and creates the installer and portable ZIP in `windows/dist/`.
+
+## Updates and shortcuts
+
+BlockAds checks the project's GitLab releases at startup. Select **Check for updates** in Settings, the taskbar menu, or the tray menu to run a check anytime. **View release** opens the Windows downloads in your browser.
+
+The taskbar menu opens filter lists, rules, DNS logs, web filtering, and settings. The tray menu also shows the current protection status and lets you pause or resume protection.
+
+Set the Windows and upstream versions in `windows/desktop/src/main/resources/blockads-version.properties`. The GitLab release job uses the installer version for the `windows-v<version>` release tag. The checker looks for a published Windows installer or portable ZIP on that release.
 
 ## Protection
 
@@ -49,7 +57,7 @@ Settings, selected filters, rules, local logs, and compiled caches live under `%
 ## Verification
 
 ```powershell
-$env:GOTOOLCHAIN = 'go1.23.5'
+$env:GOTOOLCHAIN = 'go1.26.1'
 go -C .\windows\core test ./...
 $env:BLOCKADS_WINDOWS_INTEGRATION = '1'
 go -C .\windows\core test -v -run 'TestWindowsFirewallEnforcement|TestClientExecutableAndWebBypass|TestSystemProxyActivationAndRecovery'

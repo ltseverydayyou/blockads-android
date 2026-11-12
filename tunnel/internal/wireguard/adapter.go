@@ -5,9 +5,9 @@ import (
 	"os"
 	"sync"
 
-	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun"
+	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
+	"github.com/amnezia-vpn/amneziawg-go/v3/device"
+	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
 )
 
 // WgOutbound implements OutboundAdapter for WireGuard.
@@ -27,7 +27,7 @@ func NewWgOutbound(tunDev tun.Device, ipcConfig string, protectFn func(fd int) b
 
 	var bind conn.Bind
 	if protectFn != nil {
-		bind = newProtectedBind(protectFn)
+		bind = NewProtectedBind(protectFn)
 	} else {
 		bind = conn.NewDefaultBind()
 	}

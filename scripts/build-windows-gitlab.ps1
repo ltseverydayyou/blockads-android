@@ -15,9 +15,9 @@ if ($jdk.Count -eq 0) { throw "JDK 21 was not found." }
 $env:JAVA_HOME = $jdk[0].FullName
 $env:PATH = "$(Join-Path $env:JAVA_HOME 'bin');$env:PATH"
 
-$goRelease = @(Invoke-RestMethod -Uri "https://go.dev/dl/?mode=json&include=all") | Where-Object { $_.version -eq "go1.23.5" } | Select-Object -First 1
-$goFile = $goRelease.files | Where-Object { $_.filename -eq "go1.23.5.windows-amd64.zip" } | Select-Object -First 1
-if (-not $goFile) { throw "Go 1.23.5 download metadata was not found." }
+$goRelease = @(Invoke-RestMethod -Uri "https://go.dev/dl/?mode=json&include=all") | Where-Object { $_.version -eq "go1.26.1" } | Select-Object -First 1
+$goFile = $goRelease.files | Where-Object { $_.filename -eq "go1.26.1.windows-amd64.zip" } | Select-Object -First 1
+if (-not $goFile) { throw "Go 1.26.1 download metadata was not found." }
 $goZip = Join-Path $env:TEMP "blockads-go.zip"
 Invoke-WebRequest -UseBasicParsing -Uri ("https://go.dev/dl/" + $goFile.filename) -OutFile $goZip
 if ((Get-FileHash -LiteralPath $goZip -Algorithm SHA256).Hash -ine $goFile.sha256) { throw "Go archive checksum mismatch." }

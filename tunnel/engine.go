@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 
 	"github.com/miekg/dns"
+	"github.com/nqmgaming/blockads-tunnel/internal/proxy"
+	"github.com/nqmgaming/blockads-tunnel/internal/tailscale"
 )
 
 // LogCallback is the interface for receiving DNS query events in Kotlin.
@@ -157,6 +159,20 @@ type Engine struct {
 
 	// Shadowsocks / Outline client
 	ssClient atomic.Pointer[ShadowsocksClient]
+
+	// Outbound proxy client (Shadowsocks, Trojan, VLESS)
+	proxyClient atomic.Pointer[proxy.Client]
+
+	// Tailscale manager (lightweight integration)
+	tsManager        atomic.Pointer[tailscale.Manager]
+	taildropReceiver TaildropReceiver
+	taildropDir      string
+
+	// preferredIPType controls whether IPv4 or IPv6 DNS records are preferred:
+	// "auto" (default): dual stack, allow both A and AAAA queries.
+	// "ipv4": IPv4 preferred/only; suppress AAAA queries.
+	// "ipv6": IPv6 preferred/only; suppress A queries.
+	preferredIPType atomic.Pointer[string]
 
 	// UID resolver — supplied by Kotlin. When nil, flow-level UID lookup
 	// falls back to UIDUnknown. Stored on the engine so both the stack

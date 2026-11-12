@@ -26,33 +26,27 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23.5'
+          go-version: '1.26.1'
           cache-dependency-path: |
             windows/core/go.sum
             tunnel/go.sum
 
       - name: Build Windows packages
+        id: packages
         shell: powershell
-        run: .\windows\build.ps1
+        run: |
+          .\windows\build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $versions = Get-Content -Raw windows/desktop/src/main/resources/blockads-version.properties | ConvertFrom-StringData
+          "version=$($versions.version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Publish Windows release
         uses: softprops/action-gh-release@v2
         with:
-          name: BlockAds for Windows v2.0.0
-          body: |
-            Windows v2.0.0 follows upstream Android v7.0.0 and its current Material 3 interface.
-
-            - Adds HTTP/HTTPS URL filtering, cosmetic CSS, and scriptlets.
-            - Enforces executable firewall rules through Windows Defender Firewall.
-            - Supports native per-app web filtering bypass.
-            - Backs up and recovers the Windows proxy configuration.
-            - Shows measured traffic and live charts.
-
-            Set up the local certificate in Web filtering to filter HTTPS pages.
-            Apps using their own DNS, proxy, or direct QUIC may bypass parts of protection.
+          name: BlockAds for Windows v${{ steps.packages.outputs.version }}
           files: |
-            windows/dist/BlockAds-Windows-Setup-v2.0.0.exe
-            windows/dist/BlockAds-Windows-Portable-v2.0.0.zip
+            windows/dist/BlockAds-Windows-Setup-v${{ steps.packages.outputs.version }}.exe
+            windows/dist/BlockAds-Windows-Portable-v${{ steps.packages.outputs.version }}.zip
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

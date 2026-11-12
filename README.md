@@ -87,7 +87,7 @@ improve the app.
 * [Android Studio](https://developer.android.com/studio) Ladybug or newer
 * JDK 17 or higher
 * Android SDK 36 (min SDK 24)
-* *(Optional - only needed if modifying Go tunnel)* [Go](https://go.dev/doc/install) 1.23+ and [gomobile](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile)
+* *(Optional - only needed if modifying Go tunnel)* [Go](https://go.dev/doc/install) 1.26.1 or later and [gomobile](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile)
 
 ### Steps
 

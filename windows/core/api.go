@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 )
 
+var buildVersion = "dev"
+
 func NewManager() (*Manager, error)               { return newManager() }
 func (m *Manager) Start(useSystemDNS bool) error  { return m.start(useSystemDNS) }
 func (m *Manager) Stop(restoreDNS bool) error     { return m.stop(restoreDNS) }
@@ -46,7 +48,7 @@ func (m *Manager) Status() Status {
 	if proxy != nil {
 		_ = json.Unmarshal([]byte(proxy.StatsJSON()), &web)
 	}
-	return Status{Web: web, WebActive: running && proxy != nil && proxy.IsRunning(), HTTPSActive: running && proxy != nil && proxy.IsRunning() && https, FirewallActive: running && fw, Starting: starting, Error: startError, Running: running, PausedTrusted: paused, Stats: m.stats(), FilterCount: filterCount, RuleCount: ruleCount, CurrentSSID: ssid, Admin: isAdmin(), Version: "2.0.0"}
+	return Status{Web: web, WebActive: running && proxy != nil && proxy.IsRunning(), HTTPSActive: running && proxy != nil && proxy.IsRunning() && https, FirewallActive: running && fw, Starting: starting, Error: startError, Running: running, PausedTrusted: paused, Stats: m.stats(), FilterCount: filterCount, RuleCount: ruleCount, CurrentSSID: ssid, Admin: isAdmin(), Version: buildVersion}
 }
 
 func (m *Manager) Filters() []FilterList {

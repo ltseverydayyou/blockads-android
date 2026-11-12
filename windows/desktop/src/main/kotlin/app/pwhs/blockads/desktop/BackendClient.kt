@@ -20,14 +20,13 @@ class BackendException(message: String) : RuntimeException(message)
 
 object BackendClient {
     private const val base = "http://127.0.0.1:8754"
-    private const val expectedCoreVersion = "2.0.0"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
     private var startedProcess: Process? = null
 
     suspend fun ensureRunning() = withContext(Dispatchers.IO) {
         val current = statusSync()
-        if (current?.admin == true && current.version == expectedCoreVersion) return@withContext
+        if (current?.admin == true && current.version == WindowsVersion.current) return@withContext
 
         if (current != null) {
             if (!requestShutdown()) stopExistingCoreProcesses()
@@ -59,7 +58,7 @@ object BackendClient {
                 throw BackendException("BlockAdsCore startup timed out. See ${log.absolutePath}")
             }
             val ready = statusSync()
-            if (ready?.admin == true && ready.version == expectedCoreVersion) return@withContext
+            if (ready?.admin == true && ready.version == WindowsVersion.current) return@withContext
             if (!launcher.isAlive) {
                 if (launcherExitAt == 0L) launcherExitAt = System.nanoTime()
                 if (System.nanoTime() - launcherExitAt > 30_000_000_000L) {

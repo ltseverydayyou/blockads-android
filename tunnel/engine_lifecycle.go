@@ -25,6 +25,12 @@ func (e *Engine) Start(fd int, protector SocketProtector, wgConfigJSON string) {
 		}
 	}
 	e.protectFn = protectFn
+	if pc := e.proxyClient.Load(); pc != nil && *pc != nil {
+		(*pc).SetProtectFn(protectFn)
+	}
+	if client := e.ssClient.Load(); client != nil {
+		client.SetProtectFn(protectFn)
+	}
 	e.resolver = NewResolver(protectFn)
 	e.resolver.Configure(ParseProtocol(e.protocol), e.primaryDNS, e.fallbackDNS, e.dohURL)
 	e.resolver.SetODoHRelay(e.odohRelayURL)
@@ -103,8 +109,21 @@ func (e *Engine) startWireGuard(tunFile *os.File, wgConfigJSON string) error {
 	e.router.SetAdapter(wgAdapter)
 	logf("WireGuard adapter fully initialized and active")
 
-	if len(wgCfg.Interface.DNS) > 0 && e.splitZones != "" {
-		e.applySplitDNS(wgCfg.Interface.DNS[0])
+	if len(wgCfg.Interface.DNS) > 0 {
+		if e.splitZones != "" {
+			e.applySplitDNS(wgCfg.Interface.DNS[0])
+		}
+		e.mu.Lock()
+		if e.resolver != nil {
+			primary := wgCfg.Interface.DNS[0]
+			fallback := ""
+			if len(wgCfg.Interface.DNS) > 1 {
+				fallback = wgCfg.Interface.DNS[1]
+			}
+			e.resolver.Configure(ParseProtocol(e.protocol), primary, fallback, e.dohURL)
+			logf("WireGuard upstream DNS configured: primary=%s, fallback=%s", primary, fallback)
+		}
+		e.mu.Unlock()
 	}
 	return nil
 }
@@ -147,6 +166,10 @@ func (e *Engine) Stop() {
 	e.fullTunnelCloser = nil
 	if fullCloser != nil {
 		_ = fullCloser.Close()
+	}
+
+	if ts := e.tsManager.Swap(nil); ts != nil {
+		ts.Stop()
 	}
 
 	if e.tunFile != nil {
@@ -228,6 +251,7 @@ func (e *Engine) Stop() {
 	if stack != nil {
 		stack.Stop()
 	}
+	e.StopTailscale()
 }
 
 // IsRunning returns whether the engine is currently running.

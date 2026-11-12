@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -8,7 +9,10 @@ plugins {
 }
 
 group = "app.pwhs.blockads"
-version = "2.0.0"
+val appVersion = Properties().apply {
+    file("src/main/resources/blockads-version.properties").inputStream().use { load(it) }
+}.getProperty("version")
+version = appVersion
 
 kotlin {
     jvmToolchain(21)
@@ -31,7 +35,7 @@ compose.desktop {
             modules("java.net.http")
             targetFormats(TargetFormat.Exe)
             packageName = "BlockAds"
-            packageVersion = "2.0.0"
+            packageVersion = appVersion
             description = "BlockAds for Windows"
             vendor = "BlockAds"
             windows {

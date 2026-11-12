@@ -23,10 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -43,21 +40,17 @@ enum class RootTab(val label: String, val icon: ImageVector) {
 enum class DetailPage { Logs, Statistics, Profiles, Web }
 
 @Composable
-fun BlockAdsDesktopApp(state: DesktopState) {
-    var currentTab by remember { mutableStateOf(RootTab.Home) }
-    var detail by remember { mutableStateOf<DetailPage?>(null) }
+fun BlockAdsDesktopApp(state: DesktopState, windowVisible: Boolean) {
     val snackbar = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) { state.initialize() }
-    LaunchedEffect(Unit) { state.checkForUpdate() }
     LaunchedEffect(Unit) {
         var refreshTick = 0
         while (true) {
             delay(1500)
             if (!state.loading && !state.busy) runCatching {
                 state.refreshStatus()
-                if (++refreshTick % 20 == 0 || currentTab == RootTab.Filters) state.refreshFilters()
-                if (currentTab == RootTab.Home || detail == DetailPage.Logs || detail == DetailPage.Statistics) state.refreshLogs()
+                if (++refreshTick % 20 == 0 || state.currentTab == RootTab.Filters) state.refreshFilters()
+                if (state.currentTab == RootTab.Home || state.detail == DetailPage.Logs || state.detail == DetailPage.Statistics) state.refreshLogs()
             }.onFailure { state.status = Status(); state.message = "BlockAds backend disconnected. Reopen the app to reconnect." }
         }
     }
@@ -65,16 +58,19 @@ fun BlockAdsDesktopApp(state: DesktopState) {
         state.message?.let { snackbar.showSnackbar(it); state.message = null }
     }
 
-    state.availableUpdate?.let { update ->
+    if (windowVisible) state.availableUpdate?.let { update ->
         AlertDialog(
             onDismissRequest = { state.availableUpdate = null },
             title = { Text("BlockAds update available") },
             text = { Text("${update.name} is available. You are currently using Windows v${UpdateChecker.currentVersion}.") },
             confirmButton = {
                 Button(onClick = {
-                    UpdateChecker.open(update)
-                    state.availableUpdate = null
-                }) { Text("Download update") }
+                    if (UpdateChecker.open(update)) {
+                        state.availableUpdate = null
+                    } else {
+                        state.message = "Could not open the release in your browser."
+                    }
+                }) { Text("View release") }
             },
             dismissButton = {
                 TextButton(onClick = { state.availableUpdate = null }) { Text("Later") }
@@ -95,12 +91,12 @@ fun BlockAdsDesktopApp(state: DesktopState) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (detail == null && !wide) {
+            if (state.detail == null && !wide) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     RootTab.entries.forEach { tab ->
                         NavigationBarItem(
-                            selected = currentTab == tab,
-                            onClick = { currentTab = tab },
+                            selected = state.currentTab == tab,
+                            onClick = { state.currentTab = tab },
                             icon = { Icon(tab.icon, tab.label, Modifier.size(24.dp)) },
                             label = if (state.settings.showNavigationLabels) { { Text(tab.label) } } else null,
                             alwaysShowLabel = state.settings.showNavigationLabels,
@@ -123,9 +119,9 @@ fun BlockAdsDesktopApp(state: DesktopState) {
             Spacer(Modifier.height(28.dp))
             RootTab.entries.forEach { tab ->
                 NavigationRailItem(
-                    selected = currentTab == tab && detail == null,
+                    selected = state.currentTab == tab && state.detail == null,
                     colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    onClick = { detail = null; currentTab = tab },
+                    onClick = { state.detail = null; state.currentTab = tab },
                     icon = { Icon(tab.icon, tab.label, Modifier.size(24.dp)) },
                     label = if (state.settings.showNavigationLabels) { { Text(tab.label) } } else null,
                     alwaysShowLabel = state.settings.showNavigationLabels,
@@ -134,24 +130,24 @@ fun BlockAdsDesktopApp(state: DesktopState) {
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
-        when (detail) {
-            DetailPage.Logs -> LogsScreen(state, padding, onBack = { detail = null })
-            DetailPage.Statistics -> StatisticsScreen(state, padding, onBack = { detail = null })
-            DetailPage.Profiles -> ProfilesScreen(state, padding, onBack = { detail = null })
-            DetailPage.Web -> WebScreen(state, padding, onBack = { detail = null })
-            null -> when (currentTab) {
+        when (state.detail) {
+            DetailPage.Logs -> LogsScreen(state, padding, onBack = { state.detail = null })
+            DetailPage.Statistics -> StatisticsScreen(state, padding, onBack = { state.detail = null })
+            DetailPage.Profiles -> ProfilesScreen(state, padding, onBack = { state.detail = null })
+            DetailPage.Web -> WebScreen(state, padding, onBack = { state.detail = null })
+            null -> when (state.currentTab) {
                 RootTab.Home -> HomeScreen(
                     state = state,
                     padding = padding,
-                    onLogs = { detail = DetailPage.Logs },
-                    onStatistics = { detail = DetailPage.Statistics },
-                    onProfiles = { detail = DetailPage.Profiles },
-                    onWeb = { detail = DetailPage.Web },
+                    onLogs = { state.detail = DetailPage.Logs },
+                    onStatistics = { state.detail = DetailPage.Statistics },
+                    onProfiles = { state.detail = DetailPage.Profiles },
+                    onWeb = { state.detail = DetailPage.Web },
                 )
                 RootTab.Filters -> FiltersScreen(state, padding)
                 RootTab.DomainRules -> DomainRulesScreen(state, padding)
                 RootTab.Applications -> ApplicationsScreen(state, padding)
-                RootTab.Settings -> SettingsScreen(state, padding, onOpenFilters = { currentTab = RootTab.Filters }, onWeb = { detail = DetailPage.Web }, onApps = { currentTab = RootTab.Applications })
+                RootTab.Settings -> SettingsScreen(state, padding, onOpenFilters = { state.currentTab = RootTab.Filters }, onWeb = { state.detail = DetailPage.Web }, onApps = { state.currentTab = RootTab.Applications })
             }
         }
     }

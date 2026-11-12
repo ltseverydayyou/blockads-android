@@ -7,6 +7,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class DesktopState {
+    var currentTab by mutableStateOf(RootTab.Home)
+    var detail by mutableStateOf<DetailPage?>(null)
+    var revealUpdateSettings by mutableStateOf(false)
     var apps by mutableStateOf<List<AppRule>>(emptyList())
     var cert by mutableStateOf(CertificateInfo())
     var dnsHistory by mutableStateOf<List<Float>>(emptyList())
@@ -23,6 +26,10 @@ class DesktopState {
     var busy by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
     var availableUpdate by mutableStateOf<WindowsUpdate?>(null)
+    var checkingForUpdate by mutableStateOf(false)
+        private set
+    var updateStatus by mutableStateOf<String?>(null)
+        private set
 
     private val settingsMutex = Mutex()
 
@@ -41,8 +48,37 @@ class DesktopState {
         loading = false
     }
 
+    internal fun navigate(action: DesktopAction) {
+        detail = when (action) {
+            DesktopAction.Logs -> DetailPage.Logs
+            DesktopAction.Web -> DetailPage.Web
+            else -> null
+        }
+        currentTab = when (action) {
+            DesktopAction.Filters -> RootTab.Filters
+            DesktopAction.Rules -> RootTab.DomainRules
+            DesktopAction.Apps -> RootTab.Applications
+            DesktopAction.Settings, DesktopAction.CheckForUpdates -> RootTab.Settings
+            else -> RootTab.Home
+        }
+        revealUpdateSettings = action == DesktopAction.CheckForUpdates
+    }
+
     suspend fun checkForUpdate() {
-        availableUpdate = UpdateChecker.check()
+        if (checkingForUpdate) return
+        checkingForUpdate = true
+        updateStatus = null
+        try {
+            UpdateChecker.check().fold(
+                onSuccess = { update ->
+                    availableUpdate = update
+                    updateStatus = if (update == null) "BlockAds is up to date." else "${update.name} is available."
+                },
+                onFailure = { updateStatus = "Could not check for updates. Try again." },
+            )
+        } finally {
+            checkingForUpdate = false
+        }
     }
 
     suspend fun refreshAll() {
@@ -79,7 +115,9 @@ class DesktopState {
     suspend fun refreshLogs() { logs = BackendClient.logs().sortedByDescending { it.timestamp } }
 
     suspend fun toggleProtection() = action {
-        status = if (status.running) BackendClient.stopProtection() else BackendClient.startProtection()
+        BackendClient.ensureRunning()
+        val current = BackendClient.status()
+        status = if (current.running) BackendClient.stopProtection() else BackendClient.startProtection()
         settings = BackendClient.settings()
     }
 

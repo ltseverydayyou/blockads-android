@@ -12,7 +12,7 @@ import (
 	"time"
 
 	miekgdns "github.com/miekg/dns"
-	"github.com/quic-go/quic-go"
+	"github.com/apernet/quic-go"
 )
 
 // doqServer is a minimal RFC 9250 server on loopback.
@@ -23,7 +23,7 @@ type doqServer struct {
 	unframed atomic.Bool
 
 	mu    sync.Mutex
-	conns []quic.Connection
+	conns []*quic.Conn
 }
 
 func startDoQ(t *testing.T, ip string) *doqServer {
@@ -55,13 +55,13 @@ func startDoQ(t *testing.T, ip string) *doqServer {
 	return s
 }
 
-func (s *doqServer) serveConn(ctx context.Context, conn quic.Connection, ip string) {
+func (s *doqServer) serveConn(ctx context.Context, conn *quic.Conn, ip string) {
 	for {
 		stream, err := conn.AcceptStream(ctx)
 		if err != nil {
 			return
 		}
-		go func(stream quic.Stream) {
+		go func(stream *quic.Stream) {
 			defer stream.Close()
 			data, err := io.ReadAll(stream)
 			if err != nil || len(data) < 2 {
@@ -203,7 +203,6 @@ func TestDoQResetDoesNotLeakSockets(t *testing.T) {
 // The DoQ server URL arrives in dohURL (the same field DoH uses), but
 // query() hands queryDoQ the primary server instead.
 func TestDoQUsesConfiguredURL(t *testing.T) {
-	t.Skip("known bug: query() passes primaryServer, not dohURL, to queryDoQ")
 	srv := startDoQ(t, "192.0.2.81")
 	r := NewResolver(nil)
 	defer r.Shutdown()

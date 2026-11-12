@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LogsScreen(state: DesktopState, padding: PaddingValues, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val reasons = remember(state.filters) { FilterReasons(state.filters) }
     Column(Modifier.fillMaxSize().padding(padding)) {
         TopAppBar(
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
@@ -82,7 +84,7 @@ fun LogsScreen(state: DesktopState, padding: PaddingValues, onBack: () -> Unit) 
                                 Column(Modifier.weight(1f)) {
                                     Text(log.domain, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        listOfNotNull(formatDate(log.timestamp).takeIf { it.isNotBlank() }, log.blockedBy.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                        listOfNotNull(formatDate(log.timestamp).takeIf { it.isNotBlank() }, reasons.label(log.blockedBy).takeIf { it.isNotBlank() }).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary,
                                     )
@@ -103,7 +105,8 @@ fun LogsScreen(state: DesktopState, padding: PaddingValues, onBack: () -> Unit) 
 fun StatisticsScreen(state: DesktopState, padding: PaddingValues, onBack: () -> Unit) {
     val total = state.status.stats.totalQueries
     val blocked = state.status.stats.blockedQueries
-    val security = state.logs.count { it.blocked && it.blockedBy.contains("security", true) }.toLong()
+    val reasons = remember(state.filters) { FilterReasons(state.filters) }
+    val security = state.logs.count { it.blocked && reasons.isSecurity(it.blockedBy) }.toLong()
     val rate = if (total > 0) blocked * 100.0 / total else 0.0
     Column(Modifier.fillMaxSize().padding(padding)) {
         TopAppBar(

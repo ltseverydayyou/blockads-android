@@ -31,6 +31,7 @@ type ExplicitProxy struct {
 	live      atomic.Bool
 	cert      *CertManager
 	filter    *MitmFilter
+	pipeline  *InterceptorPipeline
 	blocker   AdBlockChecker
 	policy    WebPolicy
 	https     bool
@@ -46,6 +47,12 @@ type ExplicitProxy struct {
 
 func NewExplicitProxy(cert *CertManager, filter *MitmFilter, blocker AdBlockChecker, https bool, policy WebPolicy) *ExplicitProxy {
 	p := &ExplicitProxy{cert: cert, filter: filter, blocker: blocker, policy: policy, https: https, conns: make(map[net.Conn]struct{})}
+	p.pipeline = NewInterceptorPipeline(
+		NewModuleInterceptor(ActiveModuleStore),
+		NewManifestInterceptor(defaultManifest),
+		NewBlocklistInterceptor("", nil, filter),
+		NewYouTubeInterceptor(),
+	)
 	p.transport = &http.Transport{Proxy: nil, DialContext: p.dial, ForceAttemptHTTP2: true, MaxIdleConns: 64, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second}
 	p.server = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 * 1024}
 	return p
@@ -142,26 +149,14 @@ func (p *ExplicitProxy) roundTrip(r *http.Request, filter bool) (*http.Response,
 		p.blocked.Add(1)
 		return proxyResponse(r, 403, "Blocked by BlockAds"), nil
 	}
-	if filter && p.filter != nil && p.filter.IsAdPathBlocked(r.URL.Path) {
-		p.blocked.Add(1)
-		if strings.HasSuffix(r.URL.Path, ".json") || strings.Contains(r.URL.Path, "/ad_break") || strings.Contains(r.URL.Path, "/get_midroll_info") {
-			resp := proxyResponse(r, 200, "{}")
-			resp.Header.Set("Content-Type", "application/json")
-			return resp, nil
-		}
-		return proxyResponse(r, 204, ""), nil
-	}
-	if filter && IsYouTubeHost(host) {
-		if handled, resp := HandleYouTubeRequest(r); handled && resp != nil {
+	req := r.Clone(r.Context())
+	req.RequestURI = ""
+	stripProxyHeaders(req.Header)
+	if filter {
+		if handled, resp := p.pipeline.ExecuteRequest(host, req); handled {
 			p.blocked.Add(1)
 			return resp, nil
 		}
-	}
-	req := r.Clone(r.Context())
-	req.RequestURI = ""
-	req.Header = r.Header.Clone()
-	stripProxyHeaders(req.Header)
-	if filter {
 		SanitizeRequest(req, host)
 		if requestAcceptsHTML(req) {
 			req.Header.Del("Accept-Encoding")
@@ -173,11 +168,11 @@ func (p *ExplicitProxy) roundTrip(r *http.Request, filter bool) (*http.Response,
 	if err != nil {
 		return nil, err
 	}
-	if filter {
+	if filter && resp.StatusCode != http.StatusSwitchingProtocols {
 		if IsYouTubeHost(host) {
 			FilterYouTubeResponse(req, resp)
 		}
-		if ShouldInjectHTML(resp.Header.Get("Content-Type")) {
+		if ShouldInjectHTML(resp.Header.Get("Content-Type")) && canInjectResponse(req, resp) {
 			wrapResponseForInjection(resp)
 		}
 	}

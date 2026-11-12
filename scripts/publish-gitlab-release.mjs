@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 export async function publishFiles(options) {
   const { apiUrl, projectId, projectUrl, token, ref, tag, title, files, packageId, fetchImpl = fetch } = options;
-  if (!token || !ref || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag) || !files.length) {
+  if (!token || !ref || !tag || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag) || !files.length) {
     throw new Error("A CI job token, source revision, release tag and build files are required.");
   }
   const project = `${apiUrl}/projects/${encodeURIComponent(projectId)}`;
@@ -74,17 +74,21 @@ export async function publishFiles(options) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const files = process.argv.slice(2);
+  const version = files
+    .map(file => /^BlockAds-Windows-Setup-v(\d+\.\d+\.\d+)\.exe$/.exec(path.basename(file)))
+    .find(Boolean)?.[1];
   const urls = await publishFiles({
     apiUrl: process.env.CI_API_V4_URL,
     projectId: process.env.CI_PROJECT_ID,
     projectUrl: process.env.CI_PROJECT_URL,
     token: process.env.CI_JOB_TOKEN,
     ref: process.env.CI_COMMIT_SHA,
-    tag: process.env.RELEASE_TAG,
-    title: process.env.RELEASE_TITLE,
+    tag: process.env.RELEASE_TAG || (version && `windows-v${version}`),
+    title: process.env.RELEASE_TITLE || (version && `BlockAds for Windows v${version}`),
     description: process.env.RELEASE_NOTES,
     packageId: process.env.RELEASE_PACKAGE,
-    files: process.argv.slice(2),
+    files,
   });
   for (const url of urls) process.stdout.write(`Published ${url}\n`);
 }
