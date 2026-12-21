@@ -1,0 +1,6 @@
+//go:build !windows
+
+package main
+
+func ensureElevated() bool     { return true }
+func startDNSCleanupWatchdog() {}
