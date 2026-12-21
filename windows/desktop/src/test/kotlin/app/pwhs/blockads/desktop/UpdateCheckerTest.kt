@@ -23,7 +23,7 @@ class UpdateCheckerTest {
             listOf(release("90.5.0"), release("90.10.0", artifact = "Portable-v90.10.0.zip"), release("90.6.0")),
         )
         assertEquals("90.10.0", update?.version)
-        assertEquals("https://gitlab.com/ltseverydayyou/blockads-android/-/releases/windows-v90.10.0", update?.url)
+        assertEquals("https://github.com/ltseverydayyou/blockads-android/releases/tag/windows-v90.10.0", update?.url)
     }
 
     @Test

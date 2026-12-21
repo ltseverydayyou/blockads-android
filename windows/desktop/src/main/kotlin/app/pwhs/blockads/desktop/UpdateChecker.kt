@@ -80,7 +80,7 @@ object UpdateChecker {
             WindowsUpdate(
                 version,
                 "BlockAds for Windows v$version",
-                "https://gitlab.com/ltseverydayyou/blockads-android/-/releases/${release.tag_name.trim()}",
+                "https://github.com/ltseverydayyou/blockads-android/releases/tag/${release.tag_name.trim()}",
             )
         }
 
