@@ -20,7 +20,7 @@ data class WindowsUpdate(
 
 object UpdateChecker {
     val currentVersion: String get() = WindowsVersion.current
-    private val releasesUrl = URI.create("https://gitlab.com/api/v4/projects/87649496/releases")
+    private val releasesUrl = URI.create("https://api.github.com/repos/ltseverydayyou/blockads-android/releases")
     private val releaseTag = Regex("""windows-v?(\d+(?:\.\d+)*)""", RegexOption.IGNORE_CASE)
     private const val pageSize = 100
     private val json = Json { ignoreUnknownKeys = true }
@@ -45,7 +45,7 @@ object UpdateChecker {
                 .GET()
                 .build()
             val response = http.send(request, HttpResponse.BodyHandlers.ofString())
-            if (response.statusCode() != 200) throw IOException("GitLab returned HTTP ${response.statusCode()}")
+            if (response.statusCode() != 200) throw IOException("GitHub returned HTTP ${response.statusCode()}")
             val releases = json.decodeFromString<List<WindowsRelease>>(response.body())
             val update = findUpdate(releases)
             if (update != null && (newest == null || compareVersions(update.version, newest.version) > 0)) {
@@ -65,14 +65,14 @@ object UpdateChecker {
 
     internal fun findUpdate(releases: List<WindowsRelease>): WindowsUpdate? = releases
         .asSequence()
-        .filterNot { it.upcoming_release }
+        .filterNot { it.draft || it.prerelease }
         .mapNotNull { release ->
             parseWindowsVersion(release.tag_name)?.let { version -> version to release }
         }
         .filter { (version, release) ->
-            compareVersions(version, currentVersion) > 0 && release.assets.links.any {
-                it.name == "BlockAds-Windows-Setup-v$version.exe" ||
-                    it.name == "BlockAds-Windows-Portable-v$version.zip"
+            compareVersions(version, currentVersion) > 0 && release.assets.any {
+                it.state == "uploaded" && (it.name == "BlockAds-Windows-Setup-v$version.exe" ||
+                    it.name == "BlockAds-Windows-Portable-v$version.zip")
             }
         }
         .maxWithOrNull { a, b -> compareVersions(a.first, b.first) }

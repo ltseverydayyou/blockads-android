@@ -10,11 +10,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UpdateCheckerTest {
-    private fun release(version: String, upcoming: Boolean = false, artifact: String? = "Setup-v$version.exe") =
+    private fun release(version: String, draft: Boolean = false, prerelease: Boolean = false, artifact: String? = "Setup-v$version.exe") =
         WindowsRelease(
             tag_name = "windows-v$version",
-            upcoming_release = upcoming,
-            assets = ReleaseAssets(listOfNotNull(artifact?.let { ReleaseLink("BlockAds-Windows-$it") })),
+            draft = draft,
+            prerelease = prerelease,
+            assets = listOfNotNull(artifact?.let { ReleaseAsset("BlockAds-Windows-$it", "uploaded") }),
         )
 
     @Test
@@ -27,8 +28,8 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun ignoresUnpublishedAndUpcomingBuilds() {
-        assertNull(UpdateChecker.findUpdate(listOf(release("90.0.1", artifact = null), release("90.0.2", upcoming = true))))
+    fun ignoresDraftsAndPrereleases() {
+        assertNull(UpdateChecker.findUpdate(listOf(release("90.0.1", artifact = null), release("90.0.2", draft = true), release("90.0.3", prerelease = true))))
     }
 
     @Test
@@ -48,7 +49,7 @@ class UpdateCheckerTest {
             val body = if (firstPage) {
                 List(100) { """{"tag_name":"v90.0.$it"}""" }.joinToString(",", "[", "]")
             } else {
-                """[{"tag_name":"windows-v90.0.0","assets":{"links":[{"name":"BlockAds-Windows-Setup-v90.0.0.exe"}]}}]"""
+                """[{"tag_name":"windows-v90.0.0","assets":[{"name":"BlockAds-Windows-Setup-v90.0.0.exe","state":"uploaded","size":12345}]}]"""
             }.toByteArray()
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
