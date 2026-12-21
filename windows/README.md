@@ -67,4 +67,4 @@ The integration tests temporarily apply and remove rules for their own test exec
 
 Original Android project: https://github.com/pass-with-high-score/blockads-android
 
-Windows source and releases: https://gitlab.com/ltseverydayyou/blockads-android
+Windows source and releases: https://github.com/ltseverydayyou/blockads-android
