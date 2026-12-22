@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -16,6 +15,10 @@ import (
 const firewallGroup = "BlockAds managed application rules"
 
 func (m *Manager) syncFirewall(rules []AppRule, active bool) error {
+	owner, ownerErr := currentRecoveryOwner()
+	if ownerErr != nil {
+		return ownerErr
+	}
 	paths := []string{}
 	if active {
 		for _, rule := range rules {
@@ -26,7 +29,7 @@ func (m *Manager) syncFirewall(rules []AppRule, active bool) error {
 	}
 	b, _ := json.Marshal(paths)
 	data := string(b)
-	script := `$ErrorActionPreference='Stop';$old=@(Get-NetFirewallRule -Group 'BlockAds managed application rules' -ErrorAction SilentlyContinue);$new=@();$paths=ConvertFrom-Json '` + strings.ReplaceAll(data, "'", "''") + `';try{foreach($path in $paths){$new+=New-NetFirewallRule -DisplayName ('BlockAds: '+[IO.Path]::GetFileName($path)) -Group 'BlockAds managed application rules' -Description 'BlockAds owner=` + strconv.Itoa(os.Getpid()) + `' -Direction Outbound -Action Block -Program $path -Profile Any -Enabled True}}catch{if($new.Count -gt 0){$new|Remove-NetFirewallRule -ErrorAction SilentlyContinue};throw};if($old.Count -gt 0){$old|Remove-NetFirewallRule}`
+	script := `$ErrorActionPreference='Stop';$old=@(Get-NetFirewallRule -Group 'BlockAds managed application rules' -ErrorAction SilentlyContinue);$new=@();$paths=ConvertFrom-Json '` + strings.ReplaceAll(data, "'", "''") + `';try{foreach($path in $paths){$new+=New-NetFirewallRule -DisplayName ('BlockAds: '+[IO.Path]::GetFileName($path)) -Group 'BlockAds managed application rules' -Description 'BlockAds ` + owner.marker() + `' -Direction Outbound -Action Block -Program $path -Profile Any -Enabled True}}catch{if($new.Count -gt 0){$new|Remove-NetFirewallRule -ErrorAction SilentlyContinue};throw};if($old.Count -gt 0){$old|Remove-NetFirewallRule}`
 	if len(paths) > 0 {
 		check := `$ErrorActionPreference='Stop';$p=@(Get-NetFirewallProfile);if(@($p|Where-Object{-not $_.Enabled}).Count -gt 0){throw 'Enable Windows Defender Firewall for all network profiles before using app blocking'}`
 		if out, err := hiddenCommand("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", check).CombinedOutput(); err != nil {

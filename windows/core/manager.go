@@ -2,6 +2,7 @@ package blockadswin
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -43,6 +44,7 @@ type Manager struct {
 	ids                                                                                counters
 	autoUpdateStop                                                                     chan struct{}
 	systemTunnelCleanup                                                                func() error
+	webProxyPort                                                                       int // Optional isolated standalone test port; system proxy always uses 8755.
 }
 
 func defaultSettings() Settings {
@@ -125,7 +127,10 @@ func newManager() (*Manager, error) {
 	m.loadJSON(m.rulesPath, &m.rules)
 	m.loadJSON(m.logsPath, &m.logs)
 	m.loadJSON(filepath.Join(dataDir, "app_rules.json"), &m.appRules)
-	if err := m.restoreSystemProxy(); err != nil {
+	// Recover an interrupted previous run even if protection is disabled.
+	// Try all recovery operations rather than letting a failed proxy restore
+	// leave a machine-wide DNS redirect in place.
+	if err := errors.Join(recoverStaleMachineState(), RecoverStaleProxy(), m.restoreDNS()); err != nil {
 		return nil, err
 	}
 	if err := m.syncFirewall(nil, false); err != nil {

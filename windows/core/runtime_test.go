@@ -48,6 +48,7 @@ func TestDNSProtectionFiltersAndRestoresAllTransports(t *testing.T) {
 	m.settings.UpstreamDNS = upstreamPacket.LocalAddr().String()
 	m.settings.FallbackDNS = upstreamPacket.LocalAddr().String()
 	m.settings.ListenPort = testPort(t)
+	m.webProxyPort = testPort(t)
 	m.settings.AutoUpdateEnabled = false
 	m.settings.RecordDNSLogs = false
 	m.settingsPath = filepath.Join(dir, "settings.json")

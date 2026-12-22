@@ -95,7 +95,11 @@ func (m *Manager) startWebProxy(e *tunnel.Engine, system bool, s Settings) error
 	if err != nil {
 		return err
 	}
-	if err = proxy.Start(8755); err != nil {
+	port := 8755
+	if !system && m.webProxyPort > 0 {
+		port = m.webProxyPort
+	}
+	if err = proxy.Start(port); err != nil {
 		return fmt.Errorf("start web proxy: %w", err)
 	}
 	if system {

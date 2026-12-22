@@ -1,6 +1,6 @@
 # BlockAds for Windows
 
-Windows v2.1.0 uses the shared Go engine and modular web filtering rules from BlockAds Android v7.1.2 (`e244bcb`). The desktop app uses Windows DNS, proxy, and firewall controls.
+Windows v2.1.2 uses the shared Go engine and modular web filtering rules from BlockAds Android v7.1.2 (`e244bcb`). The desktop app uses Windows DNS, proxy, and firewall controls.
 
 ## Build
 
@@ -50,7 +50,7 @@ Add the `.exe` that actually opens network connections under **Apps**. Enable th
 
 ## Recovery and saved data
 
-Proxy configuration, including automatic configuration and discovery flags, is backed up before activation and restored on stop. A separate owner-aware watchdog recovers BlockAds proxy, NRPT, and firewall changes if the core crashes. A user or another program's subsequent proxy changes are preserved. Exiting from the tray stops the core; closing to the tray keeps protection running.
+Proxy configuration, including automatic configuration and discovery flags, is backed up before activation and restored on stop. A separate owner-aware watchdog recovers BlockAds proxy, NRPT, and firewall changes if the core crashes. Since Windows can terminate both processes during shutdown or power loss, protection also registers two fail-open recovery tasks before changing network settings: a SYSTEM boot/logon task that removes only abandoned BlockAds NRPT/firewall rules, and a limited current-user logon task that restores the saved proxy configuration. Neither task starts protection. Process creation timestamps distinguish live protection from reused PIDs; the proxy backup is flushed before activation. Normal shutdown restores interception before stopping local listeners. If the recovery tasks cannot be registered, system protection is not enabled. A user or another program's subsequent proxy changes are preserved. Exiting from the tray stops the core; closing to the tray keeps protection running.
 
 Settings, selected filters, rules, local logs, and compiled caches live under `%LOCALAPPDATA%\BlockAdsData`, outside the installer directory. Existing data is migrated from older Windows releases. Back up that folder before changing installations.
 

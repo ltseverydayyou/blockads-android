@@ -3,6 +3,7 @@
 package main
 
 import (
+	core "github.com/ltseverydayyou/blockads-windows-core"
 	"os"
 	"os/exec"
 	"strconv"
@@ -42,11 +43,15 @@ func ensureElevated() bool {
 
 func startDNSCleanupWatchdog() {
 	pid := strconv.Itoa(os.Getpid())
+	owner, ownerErr := core.CurrentOwnerToken()
+	if ownerErr != nil {
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
-	script := "$targetPid=" + pid + ";try{Wait-Process -Id $targetPid -ErrorAction Stop}catch{};& '" + strings.ReplaceAll(exe, "'", "''") + "' --cleanup-owner " + pid
+	script := "$targetPid=" + pid + ";try{Wait-Process -Id $targetPid -ErrorAction Stop}catch{};for($i=0;$i -lt 3;$i++){& '" + strings.ReplaceAll(exe, "'", "''") + "' --cleanup-owner " + owner + ";if($LASTEXITCODE -eq 0){break};Start-Sleep -Seconds 2}"
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := cmd.Start(); err == nil {

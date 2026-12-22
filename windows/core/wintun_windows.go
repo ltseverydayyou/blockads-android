@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	tunnel "github.com/nqmgaming/blockads-tunnel"
@@ -41,7 +40,11 @@ func activePhysicalRoute() (physicalRoute, error) {
 }
 
 func configureDNSRedirect() error {
-	script := fmt.Sprintf(`$ErrorActionPreference='Stop';$old=@(Get-DnsClientNrptRule -ErrorAction SilentlyContinue|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction SilentlyContinue};Add-DnsClientNrptRule -Namespace '.' -NameServers @('127.0.0.1','::1') -DisplayName 'BlockAds DNS Filter' -Comment 'BlockAds DNS-only interception owner=%d'|Out-Null;Clear-DnsClientCache`, os.Getpid())
+	owner, err := currentRecoveryOwner()
+	if err != nil {
+		return err
+	}
+	script := "$ErrorActionPreference='Stop';$old=@(Get-DnsClientNrptRule -ErrorAction SilentlyContinue|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -match '^BlockAds DNS-only interception owner=\\d+( start=\\d+)?$'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction Stop};Add-DnsClientNrptRule -Namespace '.' -NameServers @('127.0.0.1','::1') -DisplayName 'BlockAds DNS Filter' -Comment 'BlockAds DNS-only interception " + owner.marker() + "'|Out-Null;Clear-DnsClientCache"
 	out, err := hiddenCommand("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("configure BlockAds DNS redirect: %w: %s", err, strings.TrimSpace(string(out)))
@@ -50,7 +53,11 @@ func configureDNSRedirect() error {
 }
 
 func cleanupDNSRedirect() error {
-	script := `$old=@(Get-DnsClientNrptRule -ErrorAction SilentlyContinue|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction SilentlyContinue};Clear-DnsClientCache`
+	owner, err := currentRecoveryOwner()
+	if err != nil {
+		return err
+	}
+	script := "$ErrorActionPreference='Stop';$old=@(Get-DnsClientNrptRule -ErrorAction Stop|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -eq 'BlockAds DNS-only interception " + owner.marker() + "'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction Stop};if($old.Count -gt 0){Clear-DnsClientCache}"
 	out, err := hiddenCommand("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("cleanup BlockAds DNS redirect: %w: %s", err, strings.TrimSpace(string(out)))
@@ -62,10 +69,16 @@ func startWindowsFullTunnel(e *tunnel.Engine) (func() error, error) {
 	if err := e.StartStandalone(53); err != nil {
 		return nil, fmt.Errorf("start BlockAds loopback DNS server: %w", err)
 	}
-	if err := configureDNSRedirect(); err != nil {
+	// Never point the machine at a DNS listener until both TCP and UDP
+	// health probes have passed on IPv4 and IPv6.
+	if err := verifyDNS(53); err != nil {
 		e.Stop()
-		_ = cleanupDNSRedirect()
 		return nil, err
+	}
+	if err := configureDNSRedirect(); err != nil {
+		cleanupErr := cleanupDNSRedirect()
+		e.Stop()
+		return nil, errors.Join(err, cleanupErr)
 	}
 	return cleanupDNSRedirect, nil
 }

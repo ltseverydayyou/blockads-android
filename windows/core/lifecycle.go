@@ -25,15 +25,24 @@ func (m *Manager) start(useSystemDNS bool) (startErr error) {
 		m.mu.Unlock()
 		return nil
 	}
+	m.mu.Unlock()
+	if useSystemDNS {
+		// Register fail-open recovery before changing any persistent Windows settings.
+		if err := ensureRecoveryTasks(); err != nil {
+			return err
+		}
+		if err := recoverStaleMachineState(); err != nil {
+			return err
+		}
+		if err := m.restoreDNS(); err != nil {
+			return fmt.Errorf("restore previous DNS settings: %w", err)
+		}
+	}
+	m.mu.Lock()
 	e := tunnel.NewEngine()
 	m.healthQueries.Store(0)
 	m.engine = e
 	m.mu.Unlock()
-	if useSystemDNS {
-		// Recover any physical-adapter DNS settings left behind by legacy
-		// DNS-takeover builds before discovering the real system resolvers.
-		_ = m.restoreDNS()
-	}
 	if err := m.configureEngine(e); err != nil {
 		e.Stop()
 		m.mu.Lock()
@@ -137,13 +146,31 @@ func (m *Manager) shutdown(restore bool) error {
 func (m *Manager) stopInternal(restore bool, disableProtection bool) error {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
-	m.mu.Lock()
+	m.mu.RLock()
 	e := m.engine
 	proxy := m.webProxy
 	system := m.systemMode
+	cleanup := m.systemTunnelCleanup
+	m.mu.RUnlock()
+	// Restore interception settings BEFORE closing their local listeners.
+	// If Windows rejects cleanup, keep the listeners alive so a normal Stop
+	// request doesn't cause the very outage it is meant to prevent.
+	var err error
+	if cleanup != nil {
+		err = errors.Join(err, cleanup())
+	}
+	if system {
+		err = errors.Join(err, m.restoreSystemProxy(), m.syncFirewall(nil, false))
+	}
+	if restore {
+		err = errors.Join(err, m.restoreDNS())
+	}
+	if err != nil {
+		return fmt.Errorf("network cleanup incomplete; listeners kept running: %w", err)
+	}
+	m.mu.Lock()
 	m.webProxy = nil
 	m.systemMode = false
-	cleanup := m.systemTunnelCleanup
 	m.systemTunnelCleanup = nil
 	m.engine = nil
 	m.running = false
@@ -151,26 +178,14 @@ func (m *Manager) stopInternal(restore bool, disableProtection bool) error {
 		m.settings.ProtectionEnabled = false
 	}
 	m.mu.Unlock()
-	var err error
-	if system {
-		err = errors.Join(m.restoreSystemProxy(), m.syncFirewall(nil, false))
-	}
 	if proxy != nil {
 		proxy.Stop()
-	}
-	if restore {
-		err = errors.Join(err, m.restoreDNS())
 	}
 	if e != nil {
 		e.Stop()
 	}
-	if cleanup != nil {
-		if cleanupErr := cleanup(); err == nil {
-			err = cleanupErr
-		}
-	}
 	_ = m.saveSettings()
-	return err
+	return nil
 }
 
 func (m *Manager) applySettings(s Settings) error {

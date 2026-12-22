@@ -228,9 +228,17 @@ func (s *server) routes() http.Handler {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--recover-proxy" {
+		if err := core.RecoverStaleProxy(); err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--cleanup-owner" {
 		if err := core.CleanupOwnedState(os.Args[2]); err != nil {
 			log.Print(err)
+			os.Exit(1)
 		}
 		return
 	}
@@ -253,6 +261,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	startShutdownListener(m)
 	if m.Settings().ProtectionEnabled {
 		go func() {
 			if err := m.Start(true); err != nil {
