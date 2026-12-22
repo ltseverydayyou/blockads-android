@@ -15,7 +15,9 @@ internal object TrayManager {
     fun install(darkTheme: () -> Boolean, onAction: (DesktopAction) -> Unit): Boolean {
         if (!SystemTray.isSupported()) return false
         onEventQueue {
-            if (icon != null) return@onEventQueue
+            val systemTray = SystemTray.getSystemTray()
+            if (icon != null && systemTray.trayIcons.contains(icon)) return@onEventQueue
+            icon = null
             val imageUrl = checkNotNull(TrayManager::class.java.getResource("/tray.png"))
             val image = Toolkit.getDefaultToolkit().getImage(imageUrl)
             val tray = TrayIcon(image, "BlockAds · ${status.label}").apply {
@@ -29,7 +31,7 @@ internal object TrayManager {
                     }
                 })
             }
-            SystemTray.getSystemTray().add(tray)
+            systemTray.add(tray)
             icon = tray
         }
         return true

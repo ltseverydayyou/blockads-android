@@ -29,12 +29,7 @@ object BackendClient {
         if (current?.admin == true && current.version == WindowsVersion.current) return@withContext
 
         if (current != null) {
-            if (!requestShutdown()) throw BackendException("Could not stop the old BlockAds engine safely. Exit BlockAds and try again.")
-            for (attempt in 0 until 100) {
-                if (!ping()) break
-                delay(100)
-            }
-            if (ping()) throw BackendException("The old BlockAds engine is still running. Exit BlockAds and reopen it.")
+            requestShutdown()
         }
 
         val runtimeDir = File(System.getenv("LOCALAPPDATA") ?: ".", "BlockAdsData/runtime").apply { mkdirs() }
@@ -77,8 +72,11 @@ object BackendClient {
         json.decodeFromString<Settings>(file.readText())
     }.getOrNull()
 
+    private fun readToken(): String? =
+        runCatching { File(System.getenv("LOCALAPPDATA") ?: ".", "BlockAdsData/api.token").readText().trim() }.getOrNull()
+
     private fun HttpRequest.Builder.withToken(): HttpRequest.Builder {
-        val token = runCatching { File(System.getenv("LOCALAPPDATA") ?: ".", "BlockAdsData/api.token").readText().trim() }.getOrNull()
+        val token = readToken()
         if (!token.isNullOrBlank()) header("Authorization", "Bearer $token")
         return this
     }
@@ -94,13 +92,8 @@ object BackendClient {
         http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200
     } catch (_: Exception) { false }
 
-    private fun requestShutdown(): Boolean = try {
-        val request = HttpRequest.newBuilder(URI("$base/shutdown")).withToken()
-            .timeout(Duration.ofSeconds(1))
-            .POST(HttpRequest.BodyPublishers.noBody())
-            .build()
-        http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() in 200..299
-    } catch (_: Exception) { false }
+    private suspend fun requestShutdown() =
+        confirmCoreShutdown(URI(base), http, readToken())
 
     private suspend inline fun <reified T> get(path: String): T = request("GET", path, null)
     private suspend inline fun <reified T> delete(path: String): T = request("DELETE", path, null)

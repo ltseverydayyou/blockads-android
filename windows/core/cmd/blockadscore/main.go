@@ -11,14 +11,17 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	core "github.com/ltseverydayyou/blockads-windows-core"
 )
 
 type server struct {
-	m     *core.Manager
-	token string
+	m          *core.Manager
+	token      string
+	shutdown   func() error
+	onShutdown func()
 }
 type apiError struct {
 	Error string `json:"error"`
@@ -198,12 +201,22 @@ func (s *server) routes() http.Handler {
 		writeJSON(w, 200, map[string]string{"path": s.m.DataDir()})
 	})
 	mux.HandleFunc("POST /shutdown", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]bool{"ok": true})
-		go func() {
-			time.Sleep(100 * time.Millisecond)
-			_ = s.m.Shutdown(true)
-			os.Exit(0)
-		}()
+		shutdown := s.shutdown
+		if shutdown == nil {
+			shutdown = func() error { return s.m.Shutdown(true) }
+		}
+		if err := shutdown(); err != nil {
+			log.Printf("shutdown refused: %v", err)
+			writeJSON(w, http.StatusServiceUnavailable, apiError{Error: err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		if s.onShutdown != nil {
+			s.onShutdown()
+		}
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") && !strings.HasPrefix(r.RemoteAddr, "[::1]:") {
@@ -250,7 +263,7 @@ func main() {
 		return
 	}
 	defer listener.Close()
-	logDir := os.Getenv("LOCALAPPDATA") + "\\BlockAds\\runtime"
+	logDir := os.Getenv("LOCALAPPDATA") + "\\BlockAdsData\\runtime"
 	_ = os.MkdirAll(logDir, 0700)
 	if file, err := os.OpenFile(logDir+"\\core.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
 		log.SetOutput(file)
@@ -269,15 +282,31 @@ func main() {
 			}
 		}()
 	}
-	go m.RunMonitor(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.RunMonitor(ctx)
 	token, err := newAPIToken(m.DataDir())
 	if err != nil {
 		log.Fatal(err)
 	}
 	s := &server{m: m, token: token}
 	srv := &http.Server{Addr: "127.0.0.1:8754", Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}
+	done := make(chan struct{})
+	var once sync.Once
+	s.onShutdown = func() {
+		once.Do(func() {
+			cancel()
+			go func() {
+				defer close(done)
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = srv.Shutdown(ctx)
+			}()
+		})
+	}
 	fmt.Println("BlockAds Windows core listening on http://127.0.0.1:8754")
 	if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	<-done
 }

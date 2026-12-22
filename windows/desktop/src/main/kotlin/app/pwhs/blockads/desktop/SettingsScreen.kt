@@ -197,8 +197,12 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
                     scope.launch { state.updateSettings { current -> current.copy(startWithWindows = it) } }
                 }
                 DividerInset()
-                SettingsToggleItem(Icons.Default.Save, "Minimize to tray", "Keep BlockAds running when its window is closed/minimized.", state.settings.minimizeToTray) {
-                    scope.launch { state.updateSettings { current -> current.copy(minimizeToTray = it) } }
+                SettingItem(Icons.Default.Save, "When I close the window",
+                    if (state.settings.minimizeToTray) "Keep running (minimize to tray or taskbar)" else "Fully exit and restore networking") {
+                    openChoice("When I close the window", if (state.settings.minimizeToTray) "keep" else "exit",
+                        listOf(Choice("keep", "Keep running (minimize)"), Choice("exit", "Fully exit and stop protection"))) { value ->
+                        state.updateSettings { current -> current.copy(minimizeToTray = value == "keep") }
+                    }
                 }
             }
 

@@ -88,26 +88,26 @@ func runningApps() (desktop, core bool, err error) {
 }
 
 // Request graceful shutdown via the same loopback IPC the app uses; never kill.
-func desktopExit(data string) {
+func desktopExit(data string) bool {
 	b, e := os.ReadFile(filepath.Join(data, "desktop.endpoint"))
 	if e != nil || len(b) > 1024 {
-		return
+		return false
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	if len(lines) != 2 {
-		return
+		return false
 	}
 	p, e := strconv.Atoi(strings.TrimSpace(lines[0]))
 	if e != nil || p < 1 || p > 65535 {
-		return
+		return false
 	}
 	secret := strings.TrimSpace(lines[1])
 	if len(secret) != 36 {
-		return
+		return false
 	}
 	c, e := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", p), time.Second)
 	if e != nil {
-		return
+		return false
 	}
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(time.Second))
@@ -116,23 +116,39 @@ func desktopExit(data string) {
 		_ = binary.Write(&buf, binary.BigEndian, uint16(len(s)))
 		buf.WriteString(s)
 	}
-	_, _ = c.Write(buf.Bytes())
+	_, e = c.Write(buf.Bytes())
+	return e == nil
 }
-func coreExit(data string) {
+
+type shutdownRefusal struct{ status int }
+
+func (e shutdownRefusal) Error() string {
+	return fmt.Sprintf("BlockAds could not finish network cleanup (HTTP %d). Setup did not replace any files. Exit BlockAds safely and retry.", e.status)
+}
+func coreExit(data string) error {
 	token, e := os.ReadFile(filepath.Join(data, "api.token"))
-	if e != nil || len(token) > 1024 {
-		return
+	if e != nil || len(token) > 1024 || len(strings.TrimSpace(string(token))) == 0 {
+		return fmt.Errorf("Cannot authenticate to the running BlockAds core.")
 	}
 	req, _ := http.NewRequest("POST", "http://127.0.0.1:8754/shutdown", nil)
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if response, e := client.Do(req); e == nil {
-		response.Body.Close()
+	// New cores respond only after releasing Windows DNS/proxy interception.
+	// Older cores respond early; closeApps still waits for the actual process.
+	client := &http.Client{Timeout: 100 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, e := client.Do(req)
+	if e != nil {
+		return e
 	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return shutdownRefusal{response.StatusCode}
+	}
+	return nil
 }
 func closeApps(data string) error {
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(150 * time.Second)
 	requestedDesktopExit := false
+	requestedCoreExit := false
 	for {
 		d, c, e := runningApps()
 		if e != nil {
@@ -145,13 +161,23 @@ func closeApps(data string) error {
 			return fmt.Errorf("BlockAds is still running. Exit it from the notification area and retry. No files have been replaced.")
 		}
 		if d {
-			desktopExit(data)
-			requestedDesktopExit = true
-			if requestedDesktopExit && !c {
+			if !requestedDesktopExit {
+				requestedDesktopExit = desktopExit(data)
+			}
+			if !c {
 				dismissExitedJvmDialog()
 			}
-		} else if c {
-			coreExit(data)
+		} else if c && !requestedCoreExit {
+			requestedCoreExit = true
+			if e := coreExit(data); e != nil {
+				var refused shutdownRefusal
+				if errors.As(e, &refused) {
+					return e
+				}
+				// A scheduled recovery process uses the same executable name but
+				// has no command listener. Give it time to finish, never kill it.
+				requestedCoreExit = false
+			}
 		}
 		time.Sleep(time.Second)
 	}

@@ -188,7 +188,9 @@ func (m *Manager) applySystemProxy() error {
 		if err != nil {
 			// Keep the durable backup if rollback fails; the startup task can retry.
 			if rollback := writeSystemProxy(old); rollback == nil && created {
-				_ = os.Remove(path)
+				if got, readErr := readSystemProxy(); readErr == nil && got == old {
+					_ = os.Remove(path)
+				}
 			}
 		}
 		return err
@@ -217,8 +219,22 @@ func (m *Manager) restoreProxyWith(read func() (proxyConfig, error), write func(
 		return err
 	}
 	if current.Server == webProxyAddr && current.Flags&2 != 0 {
-		if err = write(saved.Config); err != nil {
+		original := saved.Config
+		// An older interrupted release may have captured its own dead proxy.
+		// Do not restore that dead endpoint; preserve PAC/autodetection flags.
+		if original.Server == webProxyAddr && original.Flags&2 != 0 {
+			original.Flags = (original.Flags &^ 2) | 1
+			original.Server = ""
+		}
+		if err = write(original); err != nil {
 			return err
+		}
+		got, err := read()
+		if err != nil {
+			return err
+		}
+		if got != original {
+			return fmt.Errorf("Windows proxy restore did not match saved settings; backup retained")
 		}
 	}
 	return os.Remove(path)

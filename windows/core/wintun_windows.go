@@ -57,7 +57,7 @@ func cleanupDNSRedirect() error {
 	if err != nil {
 		return err
 	}
-	script := "$ErrorActionPreference='Stop';$old=@(Get-DnsClientNrptRule -ErrorAction Stop|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -eq 'BlockAds DNS-only interception " + owner.marker() + "'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction Stop};if($old.Count -gt 0){Clear-DnsClientCache}"
+	script := "$ErrorActionPreference='Stop';$old=@(Get-DnsClientNrptRule -ErrorAction Stop|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -eq 'BlockAds DNS-only interception " + owner.marker() + "'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force -ErrorAction Stop};$remaining=@(Get-DnsClientNrptRule -ErrorAction Stop|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -eq 'BlockAds DNS-only interception " + owner.marker() + "'});if($remaining.Count -gt 0){throw 'BlockAds DNS redirect still present after cleanup'};Clear-DnsClientCache -ErrorAction Stop"
 	out, err := hiddenCommand("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("cleanup BlockAds DNS redirect: %w: %s", err, strings.TrimSpace(string(out)))
@@ -77,8 +77,11 @@ func startWindowsFullTunnel(e *tunnel.Engine) (func() error, error) {
 	}
 	if err := configureDNSRedirect(); err != nil {
 		cleanupErr := cleanupDNSRedirect()
+		if cleanupErr != nil {
+			return cleanupDNSRedirect, errors.Join(err, cleanupErr)
+		}
 		e.Stop()
-		return nil, errors.Join(err, cleanupErr)
+		return nil, err
 	}
 	return cleanupDNSRedirect, nil
 }

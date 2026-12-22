@@ -102,14 +102,15 @@ func (m *Manager) startWebProxy(e *tunnel.Engine, system bool, s Settings) error
 	if err = proxy.Start(port); err != nil {
 		return fmt.Errorf("start web proxy: %w", err)
 	}
-	if system {
-		if err = m.applySystemProxy(); err != nil {
-			proxy.Stop()
-			return err
-		}
-	}
+	// Keep the listener reachable until the caller has verified rollback
+	// if proxy activation fails after changing persistent configuration.
 	m.mu.Lock()
 	m.webProxy = proxy
 	m.mu.Unlock()
+	if system {
+		if err = m.applySystemProxy(); err != nil {
+			return err
+		}
+	}
 	return nil
 }

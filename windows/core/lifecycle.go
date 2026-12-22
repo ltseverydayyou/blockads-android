@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	tunnel "github.com/nqmgaming/blockads-tunnel"
+	"log"
 	"strings"
 )
 
@@ -21,6 +22,10 @@ func (m *Manager) start(useSystemDNS bool) (startErr error) {
 		m.mu.Unlock()
 	}()
 	m.mu.Lock()
+	if m.shuttingDown {
+		m.mu.Unlock()
+		return fmt.Errorf("BlockAds is shutting down")
+	}
 	if m.running {
 		m.mu.Unlock()
 		return nil
@@ -31,6 +36,7 @@ func (m *Manager) start(useSystemDNS bool) (startErr error) {
 		if err := ensureRecoveryTasks(); err != nil {
 			return err
 		}
+		m.recoveryArmed = true
 		if err := recoverStaleMachineState(); err != nil {
 			return err
 		}
@@ -62,6 +68,9 @@ func (m *Manager) start(useSystemDNS bool) (startErr error) {
 		var err error
 		cleanup, err = startWindowsFullTunnel(e)
 		if err != nil {
+			if cleanup != nil {
+				return m.rollbackStart(e, useSystemDNS, cleanup, err)
+			}
 			e.Stop()
 			m.mu.Lock()
 			m.engine = nil
@@ -84,44 +93,17 @@ func (m *Manager) start(useSystemDNS bool) (startErr error) {
 		port = m.settings.ListenPort
 	}
 	if err := verifyDNS(port); err != nil {
-		if cleanup != nil {
-			_ = cleanup()
-		}
-		e.Stop()
-		m.mu.Lock()
-		m.engine = nil
-		m.mu.Unlock()
-		return err
+		return m.rollbackStart(e, useSystemDNS, cleanup, err)
 	}
 	m.mu.RLock()
 	s := m.settings
 	m.mu.RUnlock()
 	if err := m.startWebProxy(e, useSystemDNS, s); err != nil {
-		if cleanup != nil {
-			_ = cleanup()
-		}
-		e.Stop()
-		m.mu.Lock()
-		m.engine = nil
-		m.mu.Unlock()
-		return err
+		return m.rollbackStart(e, useSystemDNS, cleanup, err)
 	}
 	if useSystemDNS {
 		if err := m.syncFirewall(m.AppRules(), s.FirewallEnabled); err != nil {
-			_ = m.restoreSystemProxy()
-			m.mu.Lock()
-			proxy := m.webProxy
-			m.webProxy = nil
-			m.engine = nil
-			m.mu.Unlock()
-			if proxy != nil {
-				proxy.Stop()
-			}
-			if cleanup != nil {
-				_ = cleanup()
-			}
-			e.Stop()
-			return err
+			return m.rollbackStart(e, useSystemDNS, cleanup, err)
 		}
 	}
 	m.mu.Lock()
@@ -135,17 +117,68 @@ func (m *Manager) start(useSystemDNS bool) (startErr error) {
 	return nil
 }
 
+// Called under lifecycleMu; failed initialization may already own persistent
+// Windows interception. Keep its listeners until rollback has been confirmed.
+func (m *Manager) rollbackStart(e *tunnel.Engine, system bool, cleanup func() error, startErr error) error {
+	var cleanupErr error
+	if cleanup != nil {
+		cleanupErr = cleanup()
+	}
+	if system {
+		cleanupErr = errors.Join(cleanupErr, m.restoreSystemProxy(), m.syncFirewall(nil, false))
+	}
+	m.mu.Lock()
+	if cleanupErr != nil {
+		m.systemMode = system
+		m.systemTunnelCleanup = cleanup
+		m.running = true
+		m.mu.Unlock()
+		return errors.Join(startErr, fmt.Errorf("startup rollback incomplete; listeners kept running: %w", cleanupErr))
+	}
+	proxy := m.webProxy
+	m.webProxy = nil
+	m.engine = nil
+	m.mu.Unlock()
+	if proxy != nil {
+		proxy.Stop()
+	}
+	e.Stop()
+	m.disarmPeriodicRecovery()
+	return startErr
+}
+
+// The boot/logon tasks remain in place. Failure to unregister an interval
+// check is harmless once interception has already been safely removed.
+func (m *Manager) disarmPeriodicRecovery() {
+	if m.recoveryArmed {
+		if err := removePeriodicRecoveryTasks(); err != nil {
+			log.Printf("remove periodic recovery tasks: %v", err)
+		} else {
+			m.recoveryArmed = false
+		}
+	}
+}
+
 func (m *Manager) stop(restore bool) error {
-	return m.stopInternal(restore, true)
+	return m.stopInternal(restore, true, false)
 }
 
 func (m *Manager) shutdown(restore bool) error {
-	return m.stopInternal(restore, false)
+	return m.stopInternal(restore, false, false)
 }
 
-func (m *Manager) stopInternal(restore bool, disableProtection bool) error {
+func (m *Manager) finalShutdown(restore bool) error {
+	return m.stopInternal(restore, false, true)
+}
+
+func (m *Manager) stopInternal(restore bool, disableProtection bool, final bool) error {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
+	if final {
+		m.mu.Lock()
+		m.shuttingDown = true
+		m.mu.Unlock()
+	}
 	m.mu.RLock()
 	e := m.engine
 	proxy := m.webProxy
@@ -166,6 +199,11 @@ func (m *Manager) stopInternal(restore bool, disableProtection bool) error {
 		err = errors.Join(err, m.restoreDNS())
 	}
 	if err != nil {
+		if final {
+			m.mu.Lock()
+			m.shuttingDown = false
+			m.mu.Unlock()
+		}
 		return fmt.Errorf("network cleanup incomplete; listeners kept running: %w", err)
 	}
 	m.mu.Lock()
@@ -184,6 +222,7 @@ func (m *Manager) stopInternal(restore bool, disableProtection bool) error {
 	if e != nil {
 		e.Stop()
 	}
+	m.disarmPeriodicRecovery()
 	_ = m.saveSettings()
 	return nil
 }
@@ -192,6 +231,10 @@ func (m *Manager) applySettings(s Settings) error {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	m.mu.RLock()
+	if m.shuttingDown {
+		m.mu.RUnlock()
+		return fmt.Errorf("BlockAds is shutting down")
+	}
 	old := m.settings
 	running := m.running
 	system := m.systemMode

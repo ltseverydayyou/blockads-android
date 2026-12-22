@@ -134,7 +134,8 @@ func TestAbandonedProxyRestoresOriginalOrPreservesManualChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			wrote := false
-			err := m.restoreProxyWith(func() (proxyConfig, error) { return tc.current, nil }, func(got proxyConfig) error {
+			current := tc.current
+			err := m.restoreProxyWith(func() (proxyConfig, error) { return current, nil }, func(got proxyConfig) error {
 				wrote = true
 				if got != original {
 					t.Fatalf("restored wrong settings: %+v", got)
@@ -142,6 +143,7 @@ func TestAbandonedProxyRestoresOriginalOrPreservesManualChange(t *testing.T) {
 				if tc.fail {
 					return errors.New("simulated failure")
 				}
+				current = got
 				return nil
 			})
 			if (err != nil) != tc.fail || wrote != tc.wantWrite {
@@ -165,5 +167,40 @@ func TestStopKeepsListenersWhenRedirectCleanupFails(t *testing.T) {
 	}
 	if !m.running || m.systemTunnelCleanup == nil {
 		t.Fatal("listeners were cleared despite persistent redirect")
+	}
+}
+
+func TestShutdownFailureKeepsCoreAvailableForRetry(t *testing.T) {
+	failed := true
+	m := &Manager{running: true, settingsPath: filepath.Join(t.TempDir(), "settings.json"), systemTunnelCleanup: func() error {
+		if failed {
+			return errors.New("blocked cleanup")
+		}
+		return nil
+	}}
+	if err := m.Shutdown(false); err == nil || !m.running || m.shuttingDown {
+		t.Fatal("failed exit closed the core or prevented retry")
+	}
+	failed = false
+	if err := m.Shutdown(false); err != nil || m.running || !m.shuttingDown {
+		t.Fatalf("retry failed: %v", err)
+	}
+	if err := m.Start(false); err == nil {
+		t.Fatal("core allowed network reactivation after final shutdown")
+	}
+}
+
+func TestProxyRestoreRetainsBackupWhenReadbackFails(t *testing.T) {
+	m := &Manager{dataDir: t.TempDir()}
+	original := proxyConfig{Flags: 1}
+	if err := m.writeProxyBackup(proxyBackup{Owner: 777, Config: original}); err != nil {
+		t.Fatal(err)
+	}
+	current := proxyConfig{Flags: 3, Server: webProxyAddr}
+	if err := m.restoreProxyWith(func() (proxyConfig, error) { return current, nil }, func(proxyConfig) error { return nil }); err == nil {
+		t.Fatal("unverified restore accepted")
+	}
+	if _, err := m.readProxyBackup(); err != nil {
+		t.Fatal("backup missing", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	core "github.com/ltseverydayyou/blockads-windows-core"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -51,10 +52,20 @@ func startDNSCleanupWatchdog() {
 	if err != nil {
 		return
 	}
-	script := "$targetPid=" + pid + ";try{Wait-Process -Id $targetPid -ErrorAction Stop}catch{};for($i=0;$i -lt 3;$i++){& '" + strings.ReplaceAll(exe, "'", "''") + "' --cleanup-owner " + owner + ";if($LASTEXITCODE -eq 0){break};Start-Sleep -Seconds 2}"
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	if err := cmd.Start(); err == nil {
-		_ = cmd.Process.Release()
+	script := "$targetPid=" + pid + ";try{Wait-Process -Id $targetPid -ErrorAction Stop}catch{};for($i=0;$i -lt 3;$i++){try{$p=Start-Process -FilePath '" + strings.ReplaceAll(exe, "'", "''") + "' -ArgumentList '--cleanup-owner " + owner + "' -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop;if($p.ExitCode -eq 0){break}}catch{};Start-Sleep -Seconds 2}"
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return
+	}
+	path := filepath.Join(dir, "WindowsPowerShell", "v1.0", "powershell.exe")
+	// Escape the desktop/core job when permitted; fall back to a normal
+	// detached watchdog if a host job disallows breakaway.
+	for _, flags := range []uint32{0x09000000, 0x08000000} {
+		cmd := exec.Command(path, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
+		if err := cmd.Start(); err == nil {
+			_ = cmd.Process.Release()
+			return
+		}
 	}
 }

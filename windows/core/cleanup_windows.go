@@ -33,6 +33,8 @@ func CleanupOwnedState(token string) error {
 			}
 			return nil
 		})
+	} else if !os.IsNotExist(e) {
+		proxyErr = e
 	}
 	// A failed proxy restore must not prevent DNS/firewall from recovering.
 	script := fmt.Sprintf(`$ErrorActionPreference='Stop';$old=@(Get-DnsClientNrptRule -ErrorAction Stop|Where-Object{$_.DisplayName -eq 'BlockAds DNS Filter' -and $_.Comment -eq 'BlockAds DNS-only interception %s'});foreach($r in $old){Remove-DnsClientNrptRule -Name $r.Name -Force};Get-NetFirewallRule -Group 'BlockAds managed application rules' -ErrorAction SilentlyContinue|Where-Object{$_.Description -eq 'BlockAds %s'}|Remove-NetFirewallRule;if($old.Count -gt 0){Clear-DnsClientCache}`, owner.marker(), owner.marker())

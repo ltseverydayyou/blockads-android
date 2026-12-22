@@ -36,6 +36,8 @@ type Manager struct {
 	rules                                                                              []Rule
 	logs                                                                               []LogEntry
 	running                                                                            bool
+	shuttingDown                                                                       bool
+	recoveryArmed                                                                      bool // guarded by lifecycleMu, only set for actual system protection
 	pausedTrusted                                                                      bool
 	dataDir, filtersDir, settingsPath, filtersPath, rulesPath, logsPath, dnsBackupPath string
 	client                                                                             *http.Client

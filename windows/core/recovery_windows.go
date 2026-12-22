@@ -154,14 +154,18 @@ func recoveryRegistrationScript(exe, ps string) string {
 	return `$ErrorActionPreference='Stop'
 $ps=` + psLiteral(ps) + `
 $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+# Retry independently of desktop/core process trees, even if both are forcibly killed.
+$periodic=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
 $machineAction=New-ScheduledTaskAction -Execute $ps -Argument ` + psLiteral("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand "+encoded) + `
 $systemPrincipal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-Register-ScheduledTask -TaskName 'BlockAds-RecoverNetwork' -Action $machineAction -Trigger @((New-ScheduledTaskTrigger -AtStartup),(New-ScheduledTaskTrigger -AtLogOn)) -Principal $systemPrincipal -Settings $settings -Description 'Remove only abandoned BlockAds DNS and firewall rules after boot or logon; never start protection.' -Force | Out-Null
+Register-ScheduledTask -TaskName 'BlockAds-RecoverNetwork' -Action $machineAction -Trigger @((New-ScheduledTaskTrigger -AtStartup),(New-ScheduledTaskTrigger -AtLogOn)) -Principal $systemPrincipal -Settings $settings -Description 'Remove only abandoned BlockAds DNS and firewall rules after boot, logon or process loss; never start protection.' -Force | Out-Null
+Register-ScheduledTask -TaskName 'BlockAds-RecoverNetworkPeriodic' -Action $machineAction -Trigger $periodic -Principal $systemPrincipal -Settings $settings -Description 'Retry abandoned BlockAds network cleanup even if the core and its watchdog were forcibly stopped.' -Force | Out-Null
 $user=[Security.Principal.WindowsIdentity]::GetCurrent()
 $sid=$user.User.Value
 $userAction=New-ScheduledTaskAction -Execute ` + psLiteral(exe) + ` -Argument '--recover-proxy'
 $userPrincipal=New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName ('BlockAds-RecoverProxy-'+$sid) -Action $userAction -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user.Name) -Principal $userPrincipal -Settings $settings -Description 'Restore this user''s own proxy configuration if BlockAds was interrupted. Does not launch the app.' -Force | Out-Null
+Register-ScheduledTask -TaskName ('BlockAds-RecoverProxyPeriodic-'+$sid) -Action $userAction -Trigger $periodic -Principal $userPrincipal -Settings $settings -Description 'Retry abandoned BlockAds proxy recovery without launching the desktop app.' -Force | Out-Null
 `
 }
 func ensureRecoveryTasks() error {
@@ -177,6 +181,18 @@ func ensureRecoveryTasks() error {
 		return fmt.Errorf("cannot enable safe reboot recovery (protection left off): %w", err)
 	}
 	return nil
+}
+
+// Periodic recovery is needed only while system interception may be owned.
+// Keep independent boot/logon tasks installed but stop the extra interval
+// checks after verified cleanup, so ordinary idle machines do no polling.
+func removePeriodicRecoveryTasks() error {
+	return powershellRecovery(`$ErrorActionPreference='Stop'
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+foreach($name in @('BlockAds-RecoverNetworkPeriodic',('BlockAds-RecoverProxyPeriodic-'+$sid))){
+ $task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+ if($null -ne $task){Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction Stop}
+}`)
 }
 
 // Invoked by the limited, user-specific logon task before elevation/GUI.
