@@ -28,7 +28,15 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $installer = Join-Path $desktop "build\compose\binaries\main\exe\BlockAds-$version.exe"
 if (-not (Test-Path -LiteralPath $installer)) { throw "Compose installer was not produced" }
 $setupOut = Join-Path $dist "BlockAds-Windows-Setup-v$version.exe"
-Copy-Item -LiteralPath $installer -Destination $setupOut -Force
+# Embed the standard jpackage wizard in the native preflight bootstrap.
+$payload = Join-Path $core "cmd\blockadssetup\payload.exe"
+Copy-Item -LiteralPath $installer -Destination $payload -Force
+try {
+    & $go -C $core build -tags installer_payload -trimpath -ldflags "-H=windowsgui -X main.version=$version" -o $setupOut .\cmd\blockadssetup
+    if ($LASTEXITCODE -ne 0) { throw "Setup bootstrap build failed" }
+} finally {
+    Remove-Item -LiteralPath $payload -Force -ErrorAction SilentlyContinue
+}
 
 $appDir = Join-Path $desktop "build\compose\binaries\main\app\BlockAds"
 if (-not (Test-Path -LiteralPath $appDir)) { throw "Compose portable app image was not produced" }

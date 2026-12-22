@@ -20,6 +20,12 @@ The taskbar menu opens filter lists, rules, DNS logs, web filtering, and setting
 
 Set the Windows and upstream versions in `windows/desktop/src/main/resources/blockads-version.properties`. The GitHub release job uses the installer version for the `windows-v<version>` release tag. The checker looks for a published Windows installer or portable ZIP on that release.
 
+### Installer upgrade recovery
+
+The downloadable Setup EXE now runs a native preflight before opening the normal Windows Installer wizard. It gracefully exits the desktop and DNS/proxy core, so no running Java runtime is replaced. It recognizes the registered BlockAds package (including its prior install directory) or a leftover default app image from an interrupted install. It temporarily renames the old dedicated BlockAds install folder before a major upgrade, copies only missing legacy preferences to the existing data folder, and verifies the installed version, launcher and complete bundled Java runtime before discarding a standard old image. If installation fails or is cancelled, the previous image is restored; unknown or legacy files in an old image are retained in a sibling recovery folder. Failed files are kept in a separate sibling folder for troubleshooting. The native MSI continues to own Windows' installed-app registration and shortcuts. Custom folders must be dedicated folders named BlockAds, rather than a shared parent directory.
+
+User data remains in %LOCALAPPDATA%\BlockAdsData, outside the Java runtime and installer directory. Setup supports /quiet and /norestart for managed updates. If BlockAds cannot exit gracefully, setup stops instead of killing its network filter. Silent errors are recorded in BlockAdsData\setup-error.log.
+
 ## Protection
 
 | Feature | Windows implementation |
