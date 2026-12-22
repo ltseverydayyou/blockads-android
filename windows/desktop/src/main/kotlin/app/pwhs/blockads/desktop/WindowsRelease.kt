@@ -5,13 +5,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class WindowsRelease(
     val tag_name: String,
-    val name: String = "",
-    val upcoming_release: Boolean = false,
-    val assets: ReleaseAssets = ReleaseAssets(),
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
+    val assets: List<ReleaseAsset> = emptyList(),
 )
 
 @Serializable
-internal data class ReleaseAssets(val links: List<ReleaseLink> = emptyList())
-
-@Serializable
-internal data class ReleaseLink(val name: String)
+internal data class ReleaseAsset(val name: String, val state: String)

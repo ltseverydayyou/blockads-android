@@ -14,11 +14,11 @@ The script pins Go 1.26.1, tests and builds the backend with the bundled filters
 
 ## Updates and shortcuts
 
-BlockAds checks the project's GitLab releases at startup. Select **Check for updates** in Settings, the taskbar menu, or the tray menu to run a check anytime. **View release** opens the Windows downloads in your browser.
+BlockAds checks the project's GitHub releases at startup. Select **Check for updates** in Settings, the taskbar menu, or the tray menu to run a check anytime. **View release** opens the Windows downloads in your browser.
 
 The taskbar menu opens filter lists, rules, DNS logs, web filtering, and settings. The tray menu also shows the current protection status and lets you pause or resume protection.
 
-Set the Windows and upstream versions in `windows/desktop/src/main/resources/blockads-version.properties`. The GitLab release job uses the installer version for the `windows-v<version>` release tag. The checker looks for a published Windows installer or portable ZIP on that release.
+Set the Windows and upstream versions in `windows/desktop/src/main/resources/blockads-version.properties`. The GitHub release job uses the installer version for the `windows-v<version>` release tag. The checker looks for a published Windows installer or portable ZIP on that release.
 
 ## Protection
 

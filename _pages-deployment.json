@@ -1,7 +1,7 @@
 {
   "project": "ltseverydayyou/blockads-android",
-  "commit": "1acfb435efef0a1c6a595bbadb8596d7be4b2e1f",
+  "commit": "dcd0182a64cbaf57bf5206ca65e2b053c1b7f908",
   "ref": "main",
-  "publisher": "termux-github",
-  "deployed_at": "2026-12-21T17:20:05.141237+00:00"
+  "publisher": "windows-github",
+  "deployed_at": "2026-12-22T17:12:05.460235+00:00"
 }

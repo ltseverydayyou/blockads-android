@@ -15,62 +15,56 @@ function fixture(t, options = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, ...init });
-    if (url.includes("/packages/generic/")) return new Response("", { status: options.uploadStatus ?? 201 });
-    if (init.method === "GET") return options.exists
-      ? Response.json({ assets: { links: [{ id: 91, name: path.basename(file) }] } })
-      : Response.json({}, { status: 404 });
-    return Response.json({ assets: { links: [] } });
+    if (url.includes("uploads.github.com")) {
+      if (options.uploadStatus) return new Response("", { status: options.uploadStatus });
+      return Response.json({state:"uploaded", digest:"sha256:"+crypto.createHash("sha256").update(init.body).digest("hex")});
+    }
+    if (url.includes("/tags/")) return new Response(null, {status:404});
+    if (url.includes("?per_page=")) return Response.json([]);
+    return Response.json({ id: 8, draft: true, assets: [] });
   };
-  return { file, bytes, calls, args: {
-    apiUrl: "https://gitlab.com/api/v4", projectId: "1", projectUrl: "https://gitlab.com/example/windows",
-    token: "fixture-token", ref: "a".repeat(40), tag: "windows-v1.0.1", title: "Windows v1.0.1",
-    packageId: "windows", files: [file], fetchImpl,
-  } };
+  return {file, bytes, calls, args:{token:"fixture", ref:"a".repeat(40), files:[file], tag:"windows-v1.0.1", fetchImpl}};
 }
 
-test("release bytes, checksum and size metadata agree before links are published", async t => {
+test("publishes only after verifying release bytes, size and digest", async t => {
   const f = fixture(t);
-  const urls = await publishFiles(f.args);
-  assert.deepEqual(urls, ["https://gitlab.com/example/windows/-/releases/windows-v1.0.1/downloads/Example-Windows-v1.0.1.exe"]);
-  const uploads = f.calls.filter(call => call.url.includes("/packages/generic/"));
-  assert.equal(uploads.length, 3);
-  const hash = crypto.createHash("sha256").update(f.bytes).digest("hex");
-  assert.deepEqual(uploads[0].body, f.bytes);
-  assert.ok(uploads[0].url.includes(`windows-v1.0.1-aaaaaaaaaaaa-${hash.slice(0, 12)}`));
-  assert.equal(uploads[1].body.toString(), `${hash}  ${path.basename(f.file)}\n`);
-  assert.deepEqual(JSON.parse(uploads[2].body), { schema: 1, name: path.basename(f.file), digest: `sha256:${hash}`, size: f.bytes.length });
-  const links = f.calls.filter(call => call.url.endsWith("/assets/links"));
-  assert.equal(links.length, 3);
-  assert.ok(f.calls.indexOf(links[0]) > f.calls.indexOf(uploads[2]));
-  for (const call of links) {
-    const link = JSON.parse(call.body);
-    assert.equal(link.direct_asset_path, `/${link.name}`);
-    assert.equal(call.headers["JOB-TOKEN"], "fixture-token");
-  }
+  const links = await publishFiles(f.args);
+  assert.deepEqual(links,["https://github.com/ltseverydayyou/blockads-android/releases/download/windows-v1.0.1/Example-Windows-v1.0.1.exe"]);
+  const uploads=f.calls.filter(c=>c.url.includes("uploads.github.com"));
+  assert.equal(uploads.length,3);
+  assert.deepEqual(uploads[0].body,f.bytes);
+  const hash=crypto.createHash("sha256").update(f.bytes).digest("hex");
+  assert.equal(JSON.parse(uploads[2].body).digest,"sha256:"+hash);
+  assert.equal(JSON.parse(uploads[2].body).size,f.bytes.length);
+  assert.equal(uploads[1].body.toString(),hash+"  "+path.basename(f.file)+"\n");
+  assert.equal(f.calls.at(-1).method,"PATCH");
 });
 
-test("reruns use deterministic package paths and update existing links", async t => {
-  const f = fixture(t, { exists: true });
+test("reruns skip matching assets", async t => {
+  const f=fixture(t);
   await publishFiles(f.args);
-  const first = f.calls.find(call => call.url.includes("/packages/generic/")).url;
+  const assets=f.calls.filter(c=>c.url.includes("uploads.github.com")).map(c=>({
+    name:new URL(c.url).searchParams.get("name"),state:"uploaded",digest:"sha256:"+crypto.createHash("sha256").update(c.body).digest("hex")
+  }));
+  f.args.fetchImpl=async (url,init)=>{
+    assert.equal(init.method,"GET");
+    return Response.json(url.includes("/commits/")?{sha:f.args.ref}:{id:8,draft:false,assets});
+  };
   await publishFiles(f.args);
-  assert.ok(f.calls.some(call => call.method === "PUT" && call.url.endsWith("/assets/links/91")));
-  const uploads = f.calls.filter(call => call.url.includes("/packages/generic/"));
-  assert.equal(uploads[3].url, first);
-  assert.ok(!f.calls.some(call => call.method === "POST" && call.url.endsWith("/releases")));
+  assets[0].digest="sha256:bad";
+  await assert.rejects(publishFiles(f.args),/overwrite/);
 });
 
-test("failed uploads cannot publish incomplete releases", async t => {
-  const f = fixture(t, { uploadStatus: 403 });
-  await assert.rejects(publishFiles(f.args), /HTTP 403/);
-  assert.equal(f.calls.length, 1);
-  assert.ok(f.calls[0].url.includes("/packages/generic/"));
+test("failed uploads leave the release unpublished",async t=>{
+  const f=fixture(t,{uploadStatus:403});
+  await assert.rejects(publishFiles(f.args),/HTTP 403/);
+  assert.ok(!f.calls.some(c=>c.method==="PATCH"));
 });
 
-test("empty files and missing credentials are rejected before uploading", async t => {
-  const f = fixture(t);
-  await assert.rejects(publishFiles({ ...f.args, token: "" }), /CI job token/);
-  fs.writeFileSync(f.file, "");
-  await assert.rejects(publishFiles(f.args), /empty/);
-  assert.equal(f.calls.length, 0);
+test("empty files and absent credentials fail before network access",async t=>{
+  const f=fixture(t);
+  await assert.rejects(publishFiles({...f.args,token:""}),/authentication/);
+  fs.writeFileSync(f.file,"");
+  await assert.rejects(publishFiles(f.args),/empty/);
+  assert.equal(f.calls.length,0);
 });
