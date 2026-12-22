@@ -1,6 +1,8 @@
 # BlockAds for Windows
 
-Windows v2.1.2 uses the shared Go engine and modular web filtering rules from BlockAds Android v7.1.2 (`e244bcb`). The desktop app uses Windows DNS, proxy, and firewall controls.
+Windows v2.1.3 is based on BlockAds Android v7.2.2 (upstream commit c585fae8). It incorporates the newer shared Go filtering engine, IP/CIDR sidecars, updated filter catalog and cosmetic/scriptlet assets, and the newer Android-inspired adaptive Home, capsule navigation, filter categories and changelog UI. The desktop app continues to use native Windows DNS, proxy, and firewall controls.
+
+The Windows port does not expose Android-only VPN permission/UID controls, Tailscale login or Taildrop, Android TV features, or Android's Storage Access Framework backup picker. Windows state files use flushed atomic writes and local last-good recovery for preferences, filter selections and rules instead; DNS history and network recovery credentials are not copied into these recovery files.
 
 ## Build
 
@@ -10,7 +12,7 @@ From the repository root:
 powershell -ExecutionPolicy Bypass -File .\windows\build.ps1
 ```
 
-The script pins Go 1.26.1, tests and builds the backend with the bundled filters, runs desktop tests, and creates the installer and portable ZIP in `windows/dist/`.
+The script pins Go 1.26.11, tests and builds the backend with the bundled filters, runs desktop tests, and creates the installer, portable ZIP and SHA-256 integrity sidecars in `windows/dist/`.
 
 ## Updates and shortcuts
 
@@ -63,7 +65,7 @@ Settings, selected filters, rules, local logs, and compiled caches live under `%
 ## Verification
 
 ```powershell
-$env:GOTOOLCHAIN = 'go1.26.1'
+$env:GOTOOLCHAIN = 'go1.26.11'
 go -C .\windows\core test ./...
 $env:BLOCKADS_WINDOWS_INTEGRATION = '1'
 go -C .\windows\core test -v -run 'TestWindowsFirewallEnforcement|TestClientExecutableAndWebBypass|TestSystemProxyActivationAndRecovery'

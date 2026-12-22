@@ -64,7 +64,7 @@ func (m *Manager) SetAppRule(path string, blocked, bypass bool) error {
 	if err = m.syncFirewall(rules, active); err != nil {
 		return err
 	}
-	if err = writeJSON(filepath.Join(m.dataDir, "app_rules.json"), rules); err != nil {
+	if err = writeStateJSON(filepath.Join(m.dataDir, "app_rules.json"), rules); err != nil {
 		_ = m.syncFirewall(m.AppRules(), active)
 		return err
 	}
@@ -96,7 +96,7 @@ func (m *Manager) DeleteAppRule(id string) error {
 	if err := m.syncFirewall(next, active); err != nil {
 		return err
 	}
-	if err := writeJSON(filepath.Join(m.dataDir, "app_rules.json"), next); err != nil {
+	if err := writeStateJSON(filepath.Join(m.dataDir, "app_rules.json"), next); err != nil {
 		_ = m.syncFirewall(rules, active)
 		return err
 	}

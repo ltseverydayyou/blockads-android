@@ -100,3 +100,20 @@ func TestCompleteImage(t *testing.T) {
 		t.Fatal("version validation failed")
 	}
 }
+
+func TestWindowsVersionUpgrade(t *testing.T) {
+	previous := version
+	defer func() { version = previous }()
+	version = "2.1.3"
+	base := t.TempDir()
+	dir := filepath.Join(base, "BlockAds")
+	if compare("2.1.2", version) >= 0 {
+		t.Fatal("previous Windows release is not treated as an upgrade")
+	}
+	if got, e := target(base, []product{{version: "2.1.2", dir: dir}}); e != nil || got != dir {
+		t.Fatal(got, e)
+	}
+	if _, e := target(base, []product{{version: "2.1.4", dir: dir}}); e == nil {
+		t.Fatal("downgrade allowed")
+	}
+}

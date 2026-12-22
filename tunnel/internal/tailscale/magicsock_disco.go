@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -333,30 +335,48 @@ func (b *MagicBind) localEndpointsLocked() []netip.AddrPort {
 		}
 	}
 
-	if addrs, err := net.InterfaceAddrs(); err == nil {
-		for _, a := range addrs {
-			if ipNet, ok := a.(*net.IPNet); ok {
-				addCandidate(ipNet.IP)
+	if runtime.GOOS != "android" {
+		if addrs, err := net.InterfaceAddrs(); err == nil {
+			for _, a := range addrs {
+				if ipNet, ok := a.(*net.IPNet); ok {
+					addCandidate(ipNet.IP)
+				}
 			}
 		}
-	}
 
-	if ifaces, err := net.Interfaces(); err == nil {
-		for _, ifi := range ifaces {
-			if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 {
-				continue
-			}
-			if ias, err := ifi.Addrs(); err == nil {
-				for _, a := range ias {
-					if ipNet, ok := a.(*net.IPNet); ok {
-						addCandidate(ipNet.IP)
+		if ifaces, err := net.Interfaces(); err == nil {
+			for _, ifi := range ifaces {
+				if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 {
+					continue
+				}
+				if ias, err := ifi.Addrs(); err == nil {
+					for _, a := range ias {
+						if ipNet, ok := a.(*net.IPNet); ok {
+							addCandidate(ipNet.IP)
+						}
 					}
 				}
 			}
 		}
 	}
 
-	logf("[Tailscale/Disco] localEndpoints: localPort=%d endpoints=%v", b.localPort, out)
+	if len(out) == 0 {
+		// Android 11+ SELinux blocks netlink interface enumeration; probe the outbound local IP via a protected UDP socket.
+		d := net.Dialer{Timeout: 100 * time.Millisecond}
+		if b.protectFn != nil {
+			pf := b.protectFn
+			d.Control = func(network, address string, c syscall.RawConn) error {
+				return c.Control(func(fd uintptr) { pf(int(fd)) })
+			}
+		}
+		if conn, err := d.Dial("udp4", "8.8.8.8:53"); err == nil {
+			if ua, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+				addCandidate(ua.IP)
+			}
+			_ = conn.Close()
+		}
+	}
+
 	return out
 }
 

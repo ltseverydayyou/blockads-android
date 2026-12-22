@@ -175,3 +175,35 @@ func TestExplicitProxySensitiveHTTPSRemainsEncrypted(t *testing.T) {
 		t.Fatalf("sensitive connection intercepted = %d %s", status, body)
 	}
 }
+
+type whiteTestBlocker struct{ webTestBlocker }
+
+func (whiteTestBlocker) CheckDomainBlock(host string) (bool, string) {
+	return host == "ads.test", "test-reason"
+}
+func (whiteTestBlocker) IsDomainWhitelisted(host string) bool           { return host == "white.test" }
+func (whiteTestBlocker) LogMitmQuery(FlowID, string, bool, string, int) {}
+func TestExplicitProxyWhitelistAndDiagnosticsStayLocal(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/__blockads_log__" {
+			t.Error("diagnostic reached upstream")
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<html><head></head><body>allowed</body></html>")
+	}))
+	defer up.Close()
+	u, _ := url.Parse(up.URL)
+	filter := NewMitmFilter()
+	filter.SetAdPathPatterns([]string{"/ads.js"})
+	p := NewExplicitProxy(nil, filter, whiteTestBlocker{}, false, nil)
+	client := proxyClient(t, p, nil)
+	if status, body := readWeb(t, client, "http://white.test:"+u.Port()+"/ads.js"); status != 200 || strings.Contains(body, "local.pwhs.app") {
+		t.Fatalf("explicit whitelist failed: %d %s", status, body)
+	}
+	if status, _ := readWeb(t, client, "http://site.test:"+u.Port()+"/ads.js"); status != 204 {
+		t.Fatalf("URL rule missed: %d", status)
+	}
+	if status, _ := readWeb(t, client, "http://site.test:"+u.Port()+"/__blockads_log__"); status != 204 {
+		t.Fatalf("beacon was not local: %d", status)
+	}
+}

@@ -119,6 +119,19 @@ func (e *Engine) handleDNSQuery(queryInfo *DNSQueryInfo) {
 		}
 	}
 
+	// ── Per-App Custom Rules Override ──
+	// 1 = Block for this app, 0 = Allow for this app, -1 = No per-app rule
+	if e.appDomainChecker != nil && appName != "" {
+		appOverride := e.appDomainChecker.CheckAppRule(domain, appName)
+		if appOverride == 0 {
+			e.handleForward(queryInfo, appName, startTime)
+			return
+		} else if appOverride == 1 {
+			e.handleBlockedDomain(queryInfo, "custom_app_rule", appName, startTime)
+			return
+		}
+	}
+
 	// ── Early Return for Custom Rules Override ──
 	// Checks custom allow/block and whitelist rules in Kotlin BEFORE checking the fast-path Tries.
 	// 1 = Block Override, 0 = Allow Override, -1 = No Custom Rule
@@ -344,6 +357,14 @@ func (e *Engine) handleForward(queryInfo *DNSQueryInfo, appName string, startTim
 	if rMatcher := e.rulesetMatcher.Load(); rMatcher != nil {
 		if blocked, matchedRule := checkDNSResponseRuleset(resp, rMatcher); blocked {
 			e.handleBlockedDomain(queryInfo, "ruleset:"+matchedRule, appName, startTime)
+			return
+		}
+	}
+
+	// Detect `.ips` IP/CIDR blocklist hits on resolved A/AAAA answers
+	if ipBL := e.ipBlocklist.Load(); ipBL != nil {
+		if blocked, _ := checkDNSResponseIPBlocklist(resp, ipBL); blocked {
+			e.handleBlockedDomain(queryInfo, "ip_blocklist", appName, startTime)
 			return
 		}
 	}

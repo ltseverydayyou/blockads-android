@@ -31,7 +31,6 @@ type ExplicitProxy struct {
 	live      atomic.Bool
 	cert      *CertManager
 	filter    *MitmFilter
-	pipeline  *InterceptorPipeline
 	blocker   AdBlockChecker
 	policy    WebPolicy
 	https     bool
@@ -47,12 +46,6 @@ type ExplicitProxy struct {
 
 func NewExplicitProxy(cert *CertManager, filter *MitmFilter, blocker AdBlockChecker, https bool, policy WebPolicy) *ExplicitProxy {
 	p := &ExplicitProxy{cert: cert, filter: filter, blocker: blocker, policy: policy, https: https, conns: make(map[net.Conn]struct{})}
-	p.pipeline = NewInterceptorPipeline(
-		NewModuleInterceptor(ActiveModuleStore),
-		NewManifestInterceptor(defaultManifest),
-		NewBlocklistInterceptor("", nil, filter),
-		NewYouTubeInterceptor(),
-	)
 	p.transport = &http.Transport{Proxy: nil, DialContext: p.dial, ForceAttemptHTTP2: true, MaxIdleConns: 64, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second}
 	p.server = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 * 1024}
 	return p
@@ -142,10 +135,19 @@ func (p *ExplicitProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (p *ExplicitProxy) roundTrip(r *http.Request, filter bool) (*http.Response, error) {
 	p.requests.Add(1)
 	host := strings.ToLower(r.URL.Hostname())
+	// Never let an injected diagnostic endpoint leave the local proxy.
+	if filter && r.URL.Path == "/__blockads_log__" {
+		return handleBlockAdsLogBeacon(r, host), nil
+	}
+	flow := proxyRequestFlow(r)
 	if filter && IsLocalAssetHost(host) {
 		return ServeLocalAsset(r), nil
 	}
-	if filter && p.blocker != nil && p.blocker.IsDomainBlocked(host) {
+	if filter && isDomainWhitelisted(p.blocker, host) {
+		filter = false
+	}
+	if blocked, reason := checkDomainBlock(p.blocker, host); filter && blocked {
+		logMitmQuery(p.blocker, flow, host, true, reason, 65)
 		p.blocked.Add(1)
 		return proxyResponse(r, 403, "Blocked by BlockAds"), nil
 	}
@@ -153,7 +155,7 @@ func (p *ExplicitProxy) roundTrip(r *http.Request, filter bool) (*http.Response,
 	req.RequestURI = ""
 	stripProxyHeaders(req.Header)
 	if filter {
-		if handled, resp := p.pipeline.ExecuteRequest(host, req); handled {
+		if handled, resp := buildFlowPipeline(host, p.filter, p.blocker, flow).ExecuteRequest(host, req); handled && resp != nil {
 			p.blocked.Add(1)
 			return resp, nil
 		}
@@ -187,7 +189,11 @@ func (p *ExplicitProxy) connect(w http.ResponseWriter, r *http.Request, bypass b
 		http.Error(w, "unsupported CONNECT target", 400)
 		return
 	}
-	if !bypass && p.blocker != nil && !IsLocalAssetHost(host) && p.blocker.IsDomainBlocked(host) {
+	if isDomainWhitelisted(p.blocker, host) {
+		bypass = true
+	}
+	if blocked, reason := checkDomainBlock(p.blocker, host); !bypass && !IsLocalAssetHost(host) && blocked {
+		logMitmQuery(p.blocker, proxyRequestFlow(r), host, true, reason, 65)
 		p.requests.Add(1)
 		p.blocked.Add(1)
 		http.Error(w, "Blocked by BlockAds", 403)
@@ -241,6 +247,7 @@ func (p *ExplicitProxy) connect(w http.ResponseWriter, r *http.Request, bypass b
 		if err != nil {
 			return
 		}
+		req.RemoteAddr = r.RemoteAddr
 		req.URL.Scheme = "https"
 		req.URL.Host = r.Host
 		if !strings.EqualFold(req.Host, r.Host) && !strings.EqualFold(req.Host, host) {
@@ -354,4 +361,14 @@ func (p *ExplicitProxy) upgrade(w http.ResponseWriter, r *http.Request, resp *ht
 	_, _ = rw.WriteString("\r\n")
 	_ = rw.Flush()
 	relayUpgrade(&peekReplayConn{Conn: conn, r: rw.Reader}, remote)
+}
+
+// proxyRequestFlow identifies the loopback client for upstream MITM log deduplication.
+func proxyRequestFlow(req *http.Request) FlowID {
+	host, portString, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		return FlowID{}
+	}
+	port, _ := strconv.Atoi(portString)
+	return FlowID{clientIP: net.ParseIP(host), clientPort: uint16(port)}
 }

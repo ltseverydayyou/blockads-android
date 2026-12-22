@@ -8,6 +8,7 @@ internal data class WindowsRelease(
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     val assets: List<ReleaseAsset> = emptyList(),
+    val body: String? = null,
 )
 
 @Serializable

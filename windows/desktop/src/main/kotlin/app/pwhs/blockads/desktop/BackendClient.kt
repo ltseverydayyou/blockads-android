@@ -29,15 +29,15 @@ object BackendClient {
         if (current?.admin == true && current.version == WindowsVersion.current) return@withContext
 
         if (current != null) {
-            if (!requestShutdown()) stopExistingCoreProcesses()
-            repeat(30) {
-                if (!ping()) return@repeat
+            if (!requestShutdown()) throw BackendException("Could not stop the old BlockAds engine safely. Exit BlockAds and try again.")
+            for (attempt in 0 until 100) {
+                if (!ping()) break
                 delay(100)
             }
-            if (ping()) stopExistingCoreProcesses()
+            if (ping()) throw BackendException("The old BlockAds engine is still running. Exit BlockAds and reopen it.")
         }
 
-        val runtimeDir = File(System.getenv("LOCALAPPDATA") ?: ".", "BlockAds/runtime").apply { mkdirs() }
+        val runtimeDir = File(System.getenv("LOCALAPPDATA") ?: ".", "BlockAdsData/runtime").apply { mkdirs() }
         val exe = File(runtimeDir, "BlockAdsCore.exe")
         BackendClient::class.java.getResourceAsStream("/backend/BlockAdsCore.exe")?.use { input ->
             exe.outputStream().use { input.copyTo(it) }
@@ -101,17 +101,6 @@ object BackendClient {
             .build()
         http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() in 200..299
     } catch (_: Exception) { false }
-
-    private fun stopExistingCoreProcesses() {
-        ProcessHandle.allProcesses().use { processes ->
-            processes.filter { process ->
-                process.info().command().orElse("").replace('/', '\\').endsWith("\\BlockAdsCore.exe", ignoreCase = true)
-            }.forEach { process ->
-                runCatching { process.destroy() }
-                if (process.isAlive) runCatching { process.destroyForcibly() }
-            }
-        }
-    }
 
     private suspend inline fun <reified T> get(path: String): T = request("GET", path, null)
     private suspend inline fun <reified T> delete(path: String): T = request("DELETE", path, null)

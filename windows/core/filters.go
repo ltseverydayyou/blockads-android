@@ -76,7 +76,7 @@ func (m *Manager) download(url, path string, force bool) error {
 	return os.Rename(tmp, path)
 }
 
-const dnsFilterCompilerVersion = "3"
+const dnsFilterCompilerVersion = "4"
 
 func (m *Manager) ensureSafeLocalDNSFilter(f *FilterList, force bool) error {
 	sourceURL := strings.TrimSpace(f.OriginalURL)
@@ -106,10 +106,23 @@ func (m *Manager) ensureSafeLocalDNSFilter(f *FilterList, force bool) error {
 	tmp := filepath.Join(m.dataDir, "compile_builtin_"+f.ID+".txt")
 	defer os.Remove(tmp)
 	if err := m.download(sourceURL, tmp, true); err != nil {
+		if !force {
+			marker, markerErr := os.ReadFile(markerPath)
+			trieInfo, trieErr := os.Stat(triePath)
+			bloomInfo, bloomErr := os.Stat(bloomPath)
+			if markerErr == nil && strings.TrimSpace(string(marker)) == "3" &&
+				trieErr == nil && trieInfo.Size() > 0 && bloomErr == nil && bloomInfo.Size() > 0 {
+				// Older compiler already excluded unsafe scoped DNS rules. Keep
+				// it available while offline; don't falsely mark it v4.
+				f.TrieURL = "local://" + filepath.Base(triePath)
+				f.BloomURL = "local://" + filepath.Base(bloomPath)
+				return nil
+			}
+		}
 		return err
 	}
 	revision := strconv.FormatInt(time.Now().UnixNano(), 36)
-	if force || filepath.Base(triePath) != f.ID+".trie" {
+	if _, existing := os.Stat(triePath); force || existing == nil || filepath.Base(triePath) != f.ID+".trie" {
 		triePath = filepath.Join(m.filtersDir, f.ID+".rev-"+revision+".trie")
 		bloomPath = filepath.Join(m.filtersDir, f.ID+".rev-"+revision+".bloom")
 	}
@@ -133,9 +146,9 @@ func (m *Manager) loadEnabledFilters(force bool) (int, error) {
 	filters := append([]FilterList(nil), m.filters...)
 	eng := m.engine
 	m.mu.RUnlock()
-	var adTries, secTries, adBlooms, secBlooms []string
+	var adTries, secTries, adBlooms, secBlooms, ipPaths []string
 	cssParts := []string{assetText("adblock_cosmetic.css")}
- var scriptParts []string
+	var scriptParts []string
 	total := 0
 	enabledFilters := 0
 	loadedFilters := 0
@@ -172,7 +185,15 @@ func (m *Manager) loadEnabledFilters(force bool) (int, error) {
 			adTries = append(adTries, triePath)
 			adBlooms = append(adBlooms, bloomPath)
 		}
-		if f.CSSURL != "" {
+		localPrefix := strings.TrimSuffix(triePath, ".trie")
+		// The v4 local compiler validates public IP/CIDR entries. Never trust
+		// raw remote .ips paths that could disable private or loopback access.
+		if info, err := os.Stat(localPrefix + ".ips"); err == nil && info.Size() > 0 {
+			ipPaths = append(ipPaths, localPrefix+".ips")
+		}
+		if b, err := os.ReadFile(localPrefix + ".css"); err == nil && len(b) > 0 {
+			cssParts = append(cssParts, string(b))
+		} else if f.CSSURL != "" {
 			p := filepath.Join(m.filtersDir, f.ID+".css")
 			if m.download(f.CSSURL, p, force) == nil {
 				if b, e := os.ReadFile(p); e == nil {
@@ -180,7 +201,9 @@ func (m *Manager) loadEnabledFilters(force bool) (int, error) {
 				}
 			}
 		}
-		if f.ScriptletsURL != "" {
+		if b, err := os.ReadFile(localPrefix + ".scriptlets"); err == nil && len(b) > 0 {
+			scriptParts = append(scriptParts, string(b))
+		} else if f.ScriptletsURL != "" {
 			p := filepath.Join(m.filtersDir, f.ID+".scriptlets")
 			if m.download(f.ScriptletsURL, p, force) == nil {
 				if b, e := os.ReadFile(p); e == nil {
@@ -201,6 +224,9 @@ func (m *Manager) loadEnabledFilters(force bool) (int, error) {
 	_ = m.saveFilters()
 	if eng != nil {
 		eng.SetTries(strings.Join(adTries, ","), strings.Join(secTries, ","), strings.Join(adBlooms, ","), strings.Join(secBlooms, ","))
+		if err := eng.SetIPBlocklistFromFiles(strings.Join(ipPaths, "\n")); err != nil {
+			return total, err
+		}
 		eng.SetCosmeticCSS(strings.Join(cssParts, "\n"))
 		eng.SetScriptletRules(strings.Join(scriptParts, "\n"))
 		m.cleanupRetiredFilters(filters)

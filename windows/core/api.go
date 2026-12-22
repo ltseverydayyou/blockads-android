@@ -117,7 +117,7 @@ func (m *Manager) RemoveCustomFilter(id string) error {
 	m.filters = append(m.filters[:idx], m.filters[idx+1:]...)
 	running := m.engine != nil
 	m.mu.Unlock()
-	for _, ext := range []string{".trie", ".bloom", ".css", ".scriptlets"} {
+	for _, ext := range []string{".trie", ".bloom", ".css", ".scriptlets", ".ips", ".modules.json", ".dns-compiler"} {
 		_ = os.Remove(filepath.Join(m.filtersDir, id+ext))
 	}
 	if err := m.saveFilters(); err != nil {

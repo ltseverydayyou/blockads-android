@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$env:GOTOOLCHAIN = 'go1.26.1'
+$env:GOTOOLCHAIN = 'go1.26.11'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 if (-not (Test-Path $env:ANDROID_HOME)) { throw 'Android SDK was not found.' }

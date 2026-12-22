@@ -64,6 +64,12 @@ private val DarkColorScheme = darkColorScheme(
     surface = DarkSurface,
     onSurface = TextPrimary,
     surfaceVariant = DarkSurfaceVariant,
+    surfaceContainerLowest = DarkBackground,
+    surfaceContainerLow = Color(0xFF13171D),
+    surfaceContainer = DarkSurface,
+    surfaceContainerHigh = DarkSurfaceVariant,
+    surfaceContainerHighest = Color(0xFF30363D),
+    outlineVariant = Color(0xFF454C56),
     onSurfaceVariant = DarkTextSecondary,
     outline = TextTertiary,
     error = DangerRed,
@@ -85,6 +91,12 @@ private val LightColorScheme = lightColorScheme(
     surface = LightSurface,
     onSurface = LightTextPrimary,
     surfaceVariant = LightSurfaceVariant,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = LightBackground,
+    surfaceContainer = LightSurfaceVariant,
+    surfaceContainerHigh = Color(0xFFE6EAEF),
+    surfaceContainerHighest = Color(0xFFDDE3EA),
+    outlineVariant = Color(0xFFD0D7DE),
     onSurfaceVariant = LightTextSecondary,
     outline = LightTextSecondary,
     error = DangerRedDim,
@@ -120,7 +132,7 @@ val BlockAdsTypography = Typography(
 )
 @Composable
 internal fun blockAdsDarkTheme(themeMode: String): Boolean = when (themeMode) {
-    "dark" -> true
+    "dark", "oled" -> true
     "light" -> false
     else -> isSystemInDarkTheme()
 }
@@ -130,7 +142,15 @@ fun BlockadsTheme(themeMode: String, accentColor: String, content: @Composable (
     val darkTheme = blockAdsDarkTheme(themeMode)
     val (primary, dim) = accentPair(accentColor)
     val scheme = if (darkTheme) {
-        DarkColorScheme.copy(primary = primary, primaryContainer = dim)
+        DarkColorScheme.copy(primary = primary, primaryContainer = dim,
+            background = if (themeMode == "oled") Color.Black else DarkBackground,
+            surface = if (themeMode == "oled") Color.Black else DarkSurface,
+            surfaceContainerLowest = if (themeMode == "oled") Color.Black else DarkBackground,
+            surfaceContainerLow = if (themeMode == "oled") Color.Black else Color(0xFF13171D),
+            surfaceContainer = if (themeMode == "oled") Color(0xFF0A0A0A) else DarkSurface,
+            surfaceVariant = if (themeMode == "oled") Color(0xFF121212) else DarkSurfaceVariant,
+            surfaceContainerHigh = if (themeMode == "oled") Color(0xFF121212) else DarkSurfaceVariant,
+            surfaceContainerHighest = if (themeMode == "oled") Color(0xFF1E1E1E) else Color(0xFF30363D))
     } else {
         LightColorScheme.copy(primary = dim, primaryContainer = primary)
     }

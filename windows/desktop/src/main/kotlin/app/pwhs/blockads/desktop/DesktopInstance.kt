@@ -1,6 +1,9 @@
 package app.pwhs.blockads.desktop
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.nio.channels.AsynchronousCloseException
 import kotlinx.coroutines.runInterruptible
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -21,7 +24,8 @@ internal class DesktopInstance private constructor(
     private val endpoint: Path,
     private val secret: String,
 ) : AutoCloseable {
-    suspend fun receive(): DesktopAction? = runInterruptible(Dispatchers.IO) {
+    suspend fun receive(): DesktopAction? = try {
+        runInterruptible(Dispatchers.IO) {
         server.accept().use { connection ->
             try {
                 val socket = connection.socket().apply { soTimeout = 750 }
@@ -31,6 +35,10 @@ internal class DesktopInstance private constructor(
                 null
             }
         }
+        }
+    } catch (error: AsynchronousCloseException) {
+        currentCoroutineContext().ensureActive()
+        throw error
     }
 
     override fun close() {

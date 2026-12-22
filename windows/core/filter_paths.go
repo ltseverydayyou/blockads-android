@@ -22,6 +22,10 @@ func (m *Manager) cleanupRetiredFilters(filters []FilterList) {
 	for _, f := range filters {
 		keep[m.filterPath(f, ".trie")] = true
 		keep[m.filterPath(f, ".bloom")] = true
+		prefix := strings.TrimSuffix(m.filterPath(f, ".trie"), ".trie")
+		for _, suffix := range []string{".ips", ".css", ".scriptlets", ".modules.json"} {
+			keep[prefix+suffix] = true
+		}
 	}
 	paths, _ := filepath.Glob(filepath.Join(m.filtersDir, "*.rev-*"))
 	for _, path := range paths {

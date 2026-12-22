@@ -1,6 +1,6 @@
 module github.com/ltseverydayyou/blockads-windows-core
 
-go 1.26.1
+go 1.26.11
 
 require (
 	github.com/miekg/dns v1.1.72

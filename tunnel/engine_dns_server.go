@@ -153,11 +153,23 @@ func (e *Engine) serveDNS(w dns.ResponseWriter, r *dns.Msg, appOverride string) 
 		}
 	}
 
+	// 0.5. Per-App Custom Rules Override
+	if e.appDomainChecker != nil && appName != "" && appName != "RootProxy" {
+		appOverride := e.appDomainChecker.CheckAppRule(domain, appName)
+		if appOverride == 0 {
+			e.standaloneForward(w, r, appName, startTime, true)
+			return
+		} else if appOverride == 1 {
+			e.standaloneBlock(w, r, "custom_app_rule", appName, startTime)
+			return
+		}
+	}
+
 	// 1. Custom Rules Override
 	if e.domainChecker != nil {
 		override := e.domainChecker.HasCustomRule(domain)
 		if override == 0 {
-			e.standaloneForward(w, r, appName, startTime)
+			e.standaloneForward(w, r, appName, startTime, true)
 			return
 		} else if override == 1 {
 			reason := e.domainChecker.GetBlockReason(domain)
@@ -190,7 +202,7 @@ func (e *Engine) serveDNS(w dns.ResponseWriter, r *dns.Msg, appOverride string) 
 			e.standaloneBlock(w, r, "ruleset:"+matchedRule, appName, startTime)
 			return
 		} else if policyUpper == "DIRECT" && matchedRule != "FINAL" {
-			e.standaloneForward(w, r, appName, startTime)
+			e.standaloneForward(w, r, appName, startTime, true)
 			return
 		}
 	}
@@ -283,7 +295,7 @@ func (e *Engine) serveDNS(w dns.ResponseWriter, r *dns.Msg, appOverride string) 
 	}
 
 	// 6. Forward to Upstream
-	e.standaloneForward(w, r, appName, startTime)
+	e.standaloneForward(w, r, appName, startTime, false)
 }
 
 // domainHasAAAA checks whether the given domain has at least one non-zero AAAA

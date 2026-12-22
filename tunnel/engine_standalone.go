@@ -36,7 +36,7 @@ func (e *Engine) standaloneBlock(w dns.ResponseWriter, r *dns.Msg, blockedBy, ap
 	e.notifyLog(strings.TrimSuffix(r.Question[0].Name, "."), true, r.Question[0].Qtype, elapsed, appName, "", blockedBy)
 }
 
-func (e *Engine) standaloneForward(w dns.ResponseWriter, r *dns.Msg, appName string, startTime time.Time) {
+func (e *Engine) standaloneForward(w dns.ResponseWriter, r *dns.Msg, appName string, startTime time.Time, allowOverride bool) {
 	raw, err := r.Pack()
 	if err != nil {
 		dns.HandleFailed(w, r)
@@ -72,9 +72,12 @@ func (e *Engine) standaloneForward(w dns.ResponseWriter, r *dns.Msg, appName str
 		e.blockedQueries.Add(1)
 		elapsed := time.Since(startTime).Milliseconds()
 		e.notifyLog(strings.TrimSuffix(r.Question[0].Name, "."), true, r.Question[0].Qtype, elapsed, appName, "", "upstream_dns")
-	} else if rMatcher := e.rulesetMatcher.Load(); rMatcher != nil && checkMsgAnswerRuleset(&respMsg, rMatcher) != "" {
+	} else if rMatcher := e.rulesetMatcher.Load(); !allowOverride && rMatcher != nil && checkMsgAnswerRuleset(&respMsg, rMatcher) != "" {
 		matchedRule := checkMsgAnswerRuleset(&respMsg, rMatcher)
 		e.standaloneBlock(w, r, "ruleset:"+matchedRule, appName, startTime)
+		return
+	} else if blocked, _ := checkDNSResponseIPBlocklist(respRaw, e.ipBlocklist.Load()); !allowOverride && blocked {
+		e.standaloneBlock(w, r, "ip_blocklist", appName, startTime)
 		return
 	} else {
 		e.totalQueries.Add(1)
@@ -147,6 +150,7 @@ func (e *Engine) StartStandalone(port int) error {
 	e.resolver = NewResolver(nil)
 	e.resolver.Configure(ParseProtocol(e.protocol), e.primaryDNS, e.fallbackDNS, e.dohURL)
 	e.resolver.SetODoHRelay(e.odohRelayURL)
+	e.resolver.SetProxyDialer(e.DialProxy)
 	e.mu.Unlock()
 
 	if oldUdp != nil {

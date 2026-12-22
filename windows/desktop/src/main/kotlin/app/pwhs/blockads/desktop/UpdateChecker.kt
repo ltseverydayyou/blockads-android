@@ -16,6 +16,7 @@ data class WindowsUpdate(
     val version: String,
     val name: String,
     val url: String,
+    val changelog: String = "",
 )
 
 object UpdateChecker {
@@ -81,6 +82,7 @@ object UpdateChecker {
                 version,
                 "BlockAds for Windows v$version",
                 "https://github.com/ltseverydayyou/blockads-android/releases/tag/${release.tag_name.trim()}",
+                release.body.orEmpty().trim().take(4000),
             )
         }
 

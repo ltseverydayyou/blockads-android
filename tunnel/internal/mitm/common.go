@@ -5,11 +5,10 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
-	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,7 +20,7 @@ import (
 const flowDialTimeout = 10 * time.Second
 
 func logf(format string, args ...interface{}) {
-	fmt.Fprintf(os.Stderr, "[BlockAds/Go] "+format+"\n", args...)
+	log.Printf("[BlockAds/Go] "+format, args...)
 }
 
 func protectedControl(protectFn func(fd int) bool) func(network, address string, c syscall.RawConn) error {
@@ -131,6 +130,46 @@ type AdBlockChecker interface {
 }
 
 type adBlockChecker = AdBlockChecker
+
+// MitmEventLogger is an optional interface that AdBlockChecker implementations
+// can satisfy to report MITM-level requests, rule reasons, and whitelist bypasses.
+type MitmEventLogger interface {
+	CheckDomainBlock(host string) (blocked bool, reason string)
+	IsDomainWhitelisted(host string) bool
+	LogMitmQuery(flow FlowID, domain string, blocked bool, reason string, queryType int)
+}
+
+func checkDomainBlock(blocker AdBlockChecker, host string) (bool, string) {
+	if blocker == nil {
+		return false, ""
+	}
+	if logger, ok := blocker.(MitmEventLogger); ok {
+		return logger.CheckDomainBlock(host)
+	}
+	if blocker.IsDomainBlocked(host) {
+		return true, "blocklist"
+	}
+	return false, ""
+}
+
+func isDomainWhitelisted(blocker AdBlockChecker, host string) bool {
+	if blocker == nil {
+		return false
+	}
+	if logger, ok := blocker.(MitmEventLogger); ok {
+		return logger.IsDomainWhitelisted(host)
+	}
+	return false
+}
+
+func logMitmQuery(blocker AdBlockChecker, flow FlowID, domain string, blocked bool, reason string, queryType int) {
+	if blocker == nil || domain == "" {
+		return
+	}
+	if logger, ok := blocker.(MitmEventLogger); ok {
+		logger.LogMitmQuery(flow, domain, blocked, reason, queryType)
+	}
+}
 
 // requestAcceptsHTML returns true when the request's Accept header
 // explicitly includes text/html — i.e., the client is requesting an

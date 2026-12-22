@@ -26,7 +26,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.1'
+          go-version-file: windows/core/go.mod
           cache-dependency-path: |
             windows/core/go.sum
             tunnel/go.sum
@@ -47,6 +47,10 @@ jobs:
           files: |
             windows/dist/BlockAds-Windows-Setup-v${{ steps.packages.outputs.version }}.exe
             windows/dist/BlockAds-Windows-Portable-v${{ steps.packages.outputs.version }}.zip
+            windows/dist/BlockAds-Windows-Setup-v${{ steps.packages.outputs.version }}.exe.json
+            windows/dist/BlockAds-Windows-Setup-v${{ steps.packages.outputs.version }}.exe.sha256
+            windows/dist/BlockAds-Windows-Portable-v${{ steps.packages.outputs.version }}.zip.json
+            windows/dist/BlockAds-Windows-Portable-v${{ steps.packages.outputs.version }}.zip.sha256
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

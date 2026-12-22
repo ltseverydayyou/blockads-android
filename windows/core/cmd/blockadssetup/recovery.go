@@ -3,11 +3,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func compare(a, b string) int {
@@ -107,7 +110,7 @@ func stage(dir string) (backup, error) {
 	if e != nil {
 		return backup{}, e
 	}
-	if e = os.Rename(dir, p); e != nil {
+	if e = renameInstallDir(dir, p); e != nil {
 		return backup{}, fmt.Errorf("Cannot move old BlockAds files: %w", e)
 	}
 	return backup{dir, p}, nil
@@ -233,4 +236,31 @@ func completeImage(dir, v string) bool {
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "app", "blockads-windows-desktop-"+v+"-*.jar"))
 	return len(matches) > 0
+}
+
+// Windows can briefly retain Java/JAR file handles even after the launcher
+// and core have exited. Retry only transient access/sharing errors; never
+// replace files if the app comes back or a permanent error occurs.
+func renameInstallDir(source, destination string) error {
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		err := os.Rename(source, destination)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		desktop, core, inspectErr := runningApps()
+		if inspectErr != nil {
+			return inspectErr
+		}
+		if desktop || core {
+			return fmt.Errorf("BlockAds reopened while setup was preparing the update")
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }

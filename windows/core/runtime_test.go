@@ -25,7 +25,7 @@ func testPort(t *testing.T) int {
 
 func TestDNSProtectionFiltersAndRestoresAllTransports(t *testing.T) {
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("||ads.example.test^\n||workers.dev^$domain=example.test\n"))
+		_, _ = w.Write([]byte("||ads.example.test^\n||workers.dev^$domain=example.test\n198.51.100.0/24\n"))
 	}))
 	defer source.Close()
 	upstreamPacket, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -35,7 +35,11 @@ func TestDNSProtectionFiltersAndRestoresAllTransports(t *testing.T) {
 	upstream := &dns.Server{PacketConn: upstreamPacket, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, query *dns.Msg) {
 		reply := new(dns.Msg)
 		reply.SetReply(query)
-		rr, _ := dns.NewRR(query.Question[0].Name + " 60 IN A 192.0.2.42")
+		testIP := "192.0.2.42"
+		if query.Question[0].Name == "blocked-ip.example.test." || query.Question[0].Name == "allowed-ip.example.test." {
+			testIP = "198.51.100.42"
+		}
+		rr, _ := dns.NewRR(query.Question[0].Name + " 60 IN A " + testIP)
 		reply.Answer = []dns.RR{rr}
 		_ = w.WriteMsg(reply)
 	})}
@@ -57,6 +61,7 @@ func TestDNSProtectionFiltersAndRestoresAllTransports(t *testing.T) {
 	m.checker = &ruleChecker{m: m}
 	m.logCallback = &dnsLogCallback{m: m}
 	m.filters = []FilterList{{ID: "test", Name: "Test", BuiltIn: true, Enabled: true, URL: source.URL, OriginalURL: source.URL}}
+	m.rules = []Rule{{ID: 1, Rule: "@@allowed-ip.example.test", RuleType: "ALLOW", Domain: "allowed-ip.example.test", Enabled: true}}
 	if err := m.Start(false); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +80,7 @@ func TestDNSProtectionFiltersAndRestoresAllTransports(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "::1"} {
 		for _, network := range []string{"udp", "tcp"} {
 			client := &dns.Client{Net: network, Timeout: time.Second}
-			for domain, want := range map[string]string{"ads.example.test": "0.0.0.0", "allowed.example.test": "192.0.2.42", "app.workers.dev": "192.0.2.42"} {
+			for domain, want := range map[string]string{"ads.example.test": "0.0.0.0", "allowed.example.test": "192.0.2.42", "app.workers.dev": "192.0.2.42", "blocked-ip.example.test": "0.0.0.0", "allowed-ip.example.test": "198.51.100.42"} {
 				query := new(dns.Msg)
 				query.SetQuestion(dns.Fqdn(domain), dns.TypeA)
 				reply, _, err := client.Exchange(query, net.JoinHostPort(host, fmt.Sprint(m.settings.ListenPort)))

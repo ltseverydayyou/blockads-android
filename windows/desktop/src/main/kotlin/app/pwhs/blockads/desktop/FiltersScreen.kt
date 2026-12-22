@@ -44,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -68,6 +70,7 @@ fun FiltersScreen(state: DesktopState, padding: PaddingValues) {
     var searchVisible by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var showAdd by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(DesktopFilterCategory.ALL) }
 
     LaunchedEffect(Unit) { state.refreshFilters() }
 
@@ -77,6 +80,9 @@ fun FiltersScreen(state: DesktopState, padding: PaddingValues) {
             actions = {
                 IconButton(onClick = { searchVisible = !searchVisible; if (!searchVisible) search = "" }) {
                     Icon(if (searchVisible) Icons.Default.Close else Icons.Default.Search, "Search", tint = TextSecondary)
+                }
+                IconButton(onClick = { showAdd = true }, enabled = !state.busy) {
+                    Icon(Icons.Default.Add, "Add filter list", tint = MaterialTheme.colorScheme.primary)
                 }
                 TextButton(onClick = { scope.launch { state.updateFilters() } }, enabled = !state.busy) {
                     if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -106,41 +112,47 @@ fun FiltersScreen(state: DesktopState, padding: PaddingValues) {
             )
         }
 
-        val shown = state.filters.filter { search.isBlank() || it.name.contains(search, true) || it.description.contains(search, true) || it.url.contains(search, true) }
-        val ad = shown.filter { it.builtIn && it.category != "SECURITY" }
-        val security = shown.filter { it.builtIn && it.category == "SECURITY" }
-        val custom = shown.filter { !it.builtIn }
+        val categories = DesktopFilterCategory.entries
+        val matched = state.filters.filter { search.isBlank() || it.name.contains(search, true) || it.description.contains(search, true) || it.url.contains(search, true) }
+        val visible = matched.filter { it.matchesDesktopCategory(selected) }
+            .sortedWith(compareByDescending<FilterList> { it.enabled }.thenBy { it.name.lowercase() })
+        ScrollableTabRow(
+            selectedTabIndex = categories.indexOf(selected),
+            edgePadding = 12.dp,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.primary,
+        ) {
+            categories.forEach { category ->
+                val enabled = state.filters.count { it.enabled && it.matchesDesktopCategory(category) }
+                Tab(selected == category, onClick = { selected = category }, text = {
+                    Text(if (enabled > 0) "${category.title} ($enabled)" else category.title,
+                        maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                })
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${visible.size} filter lists", style = MaterialTheme.typography.labelMedium, color = TextSecondary, modifier = Modifier.weight(1f))
+            Text("${state.filters.count { it.enabled }} enabled overall", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
 
-        if (search.isNotBlank() && shown.isEmpty()) {
+        if (visible.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.FilterList, null, Modifier.size(64.dp), tint = TextSecondary.copy(alpha = 0.5f))
-                    Spacer(Modifier.height(16.dp))
-                    Text("No filters found for “$search”", color = TextSecondary)
+                    Icon(Icons.Default.FilterList, null, Modifier.size(56.dp), tint = TextSecondary.copy(alpha = 0.6f))
+                    Spacer(Modifier.height(12.dp))
+                    Text(if (search.isNotBlank()) "No filters match your search" else "No filters in this category", color = TextSecondary)
+                    if (selected == DesktopFilterCategory.CUSTOM) TextButton(onClick = { showAdd = true }) { Text("Add filter list") }
                 }
             }
         } else {
+            // Each filter is an independent lazy row. A hundred-filter catalog
+            // must not compose every hidden switch and description at once.
             LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                if (ad.isNotEmpty()) {
-                    item { FilterSectionHeader("Ad & tracking filters", ad.count { it.enabled }) }
-                    item { FilterCard(ad, state) }
-                }
-                if (security.isNotEmpty()) {
-                    item { Spacer(Modifier.height(12.dp)); FilterSectionHeader("Security filters", security.count { it.enabled }) }
-                    item { FilterCard(security, state) }
-                }
-                item { Spacer(Modifier.height(12.dp)); FilterSectionHeader("Custom filters", custom.count { it.enabled }) }
-                if (custom.isNotEmpty()) item { FilterCard(custom, state) }
-                item {
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add filter list")
-                    }
-                }
+                items(visible, key = { it.id }) { filter -> FilterCard(listOf(filter), state) }
             }
         }
     }
@@ -150,14 +162,6 @@ fun FiltersScreen(state: DesktopState, padding: PaddingValues) {
         onDismiss = { showAdd = false },
         onAdd = { name, url -> scope.launch { state.addFilter(name, url); if (state.message == null) showAdd = false } },
     )
-}
-
-@Composable
-private fun FilterSectionHeader(title: String, activeCount: Int) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text("$activeCount active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-    }
 }
 
 @Composable
@@ -196,6 +200,7 @@ private fun FilterCard(filters: List<FilterList>, state: DesktopState) {
                 }
                 Switch(
                     checked = filter.enabled,
+                    enabled = !state.busy,
                     onCheckedChange = { scope.launch { state.setFilter(filter, it) } },
                     colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary),
                 )

@@ -15,5 +15,5 @@ func (e *Engine) NewWebProxy(https bool, policy WebPolicy) (*WebProxy, error) {
 	if cert == nil || filter == nil {
 		return nil, errors.New("web filtering is not initialized")
 	}
-	return mitm.NewExplicitProxy(cert, filter, e, https, policy), nil
+	return mitm.NewExplicitProxy(cert, filter, &mitmBlockerAdapter{Engine: e}, https, policy), nil
 }

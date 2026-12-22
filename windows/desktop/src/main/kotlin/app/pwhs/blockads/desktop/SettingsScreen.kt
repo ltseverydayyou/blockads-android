@@ -148,7 +148,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
             SectionHeader("Interface", "Appearance and navigation.")
             SectionCard {
                 SettingItem(Icons.Default.ColorLens, "Theme", state.settings.themeMode.replaceFirstChar { it.uppercase() }) {
-                    openChoice("Theme", state.settings.themeMode, listOf(Choice("system", "System"), Choice("dark", "Dark"), Choice("light", "Light"))) { v -> state.updateSettings { current -> current.copy(themeMode = v) } }
+                    openChoice("Theme", state.settings.themeMode, listOf(Choice("system", "System"), Choice("dark", "Dark"), Choice("oled", "OLED black"), Choice("light", "Light"))) { v -> state.updateSettings { current -> current.copy(themeMode = v) } }
                 }
                 DividerInset()
                 SettingItem(Icons.Default.AutoAwesome, "Accent color", state.settings.accentColor.replaceFirstChar { it.uppercase() }) {
@@ -212,6 +212,7 @@ fun SettingsScreen(state: DesktopState, padding: PaddingValues, onOpenFilters: (
             ) {
                 Text(if (state.checkingForUpdate) "Checking for updates…" else "Check for updates")
             }
+            WindowsUpdateBanner(state)
             state.updateStatus?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }

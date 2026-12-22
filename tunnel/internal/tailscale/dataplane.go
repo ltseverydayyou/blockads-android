@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
@@ -106,15 +108,19 @@ func (t *netstackTUN) Close() error {
 
 // DataPlane manages the userspace WireGuard device, MagicBind, and gVisor TCP/IP netstack for Tailscale.
 type DataPlane struct {
-	mu           sync.Mutex
-	state        *State
-	bind         *MagicBind
-	tunDev       *netstackTUN
-	wgDev        *device.Device
-	netStack     *stack.Stack
-	chanEP       *channel.Endpoint
-	assignedAddrs map[netip.Addr]bool
-	running      bool
+	mu            sync.Mutex
+	state         *State
+	protectFn     func(fd int) bool
+	bind          *MagicBind
+	tunDev        *netstackTUN
+	wgDev         *device.Device
+	netStack      *stack.Stack
+	chanEP        *channel.Endpoint
+	assignedAddrs  map[netip.Addr]bool
+	lastUAPI       string
+	advertiseExit  atomic.Bool
+	exitDNSHandler func(context.Context, string, []byte) ([]byte, error)
+	running        bool
 }
 
 // NewDataPlane initializes a new Tailscale DataPlane.
@@ -165,8 +171,9 @@ func NewDataPlane(state *State, protectFn func(fd int) bool) (*DataPlane, error)
 		return nil, fmt.Errorf("bring up tailscale wg device: %w", err)
 	}
 
-	return &DataPlane{
+	dp := &DataPlane{
 		state:         state,
+		protectFn:     protectFn,
 		bind:          bind,
 		tunDev:        tunDev,
 		wgDev:         wgDev,
@@ -174,7 +181,9 @@ func NewDataPlane(state *State, protectFn func(fd int) bool) (*DataPlane, error)
 		chanEP:        ep,
 		assignedAddrs: make(map[netip.Addr]bool),
 		running:       true,
-	}, nil
+	}
+	dp.installExitForwarders()
+	return dp, nil
 }
 
 // Bind returns the underlying MagicBind.
@@ -182,8 +191,11 @@ func (dp *DataPlane) Bind() *MagicBind {
 	return dp.bind
 }
 
-// SetProtectFn updates the socket protection callback on the underlying MagicBind.
+// SetProtectFn updates the socket protection callback on the underlying MagicBind and exit forwarder.
 func (dp *DataPlane) SetProtectFn(fn func(fd int) bool) {
+	dp.mu.Lock()
+	dp.protectFn = fn
+	dp.mu.Unlock()
 	if dp.bind != nil {
 		dp.bind.SetProtectFn(fn)
 	}
@@ -229,8 +241,71 @@ func (dp *DataPlane) Sync(selfNode *Node, peers map[int64]*Node, derpMap *DERPMa
 	fmt.Fprintf(&uapi, "private_key=%s\n", dp.state.NodeKey().PrivateHex())
 	fmt.Fprintf(&uapi, "replace_peers=true\n")
 
+	peerIDs := make([]int64, 0, len(peers))
+	for id := range peers {
+		peerIDs = append(peerIDs, id)
+	}
+	slices.Sort(peerIDs)
+
+	normalizeCIDR := func(raw string) (string, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return "", false
+		}
+		if !strings.Contains(raw, "/") {
+			if ip := net.ParseIP(raw); ip != nil {
+				if ip.To4() != nil {
+					raw += "/32"
+				} else {
+					raw += "/128"
+				}
+			}
+		}
+		_, ipNet, err := net.ParseCIDR(raw)
+		if err != nil || ipNet == nil {
+			return "", false
+		}
+		return ipNet.String(), true
+	}
+
+	type cidrOwner struct {
+		peerID int64
+		prio   int
+	}
+	owners := make(map[string]cidrOwner)
+	for _, id := range peerIDs {
+		p := peers[id]
+		if p == nil {
+			continue
+		}
+		registerOwner := func(raw string) {
+			trimmed := strings.TrimSpace(raw)
+			if trimmed == "0.0.0.0/0" || trimmed == "::/0" {
+				return
+			}
+			canon, ok := normalizeCIDR(trimmed)
+			if !ok {
+				return
+			}
+			prio := peerRoutePriority(p, trimmed)
+			if cur, exists := owners[canon]; !exists || prio > cur.prio {
+				owners[canon] = cidrOwner{peerID: p.ID, prio: prio}
+			}
+		}
+		for _, a := range peerRoutableCIDRs(p) {
+			registerOwner(a)
+		}
+		for _, a := range p.Addresses {
+			registerOwner(a)
+		}
+	}
+
 	peerCount := 0
-	for _, p := range peers {
+	for _, id := range peerIDs {
+		p := peers[id]
+		if p == nil {
+			continue
+		}
 		peerKey, err := ParseKeyHex(p.Key, "nodekey:")
 		if err != nil {
 			continue
@@ -248,47 +323,46 @@ func (dp *DataPlane) Sync(selfNode *Node, peers map[int64]*Node, derpMap *DERPMa
 		}
 
 		seenCIDR := make(map[string]bool)
-		addCIDR := func(raw string) {
-			raw = strings.TrimSpace(raw)
-			if raw == "" {
+		addCIDR := func(raw string, checkOwner bool) {
+			canon, ok := normalizeCIDR(raw)
+			if !ok || seenCIDR[canon] {
 				return
 			}
-			if !strings.Contains(raw, "/") {
-				if ip := net.ParseIP(raw); ip != nil {
-					if ip.To4() != nil {
-						raw += "/32"
-					} else {
-						raw += "/128"
-					}
+			if checkOwner {
+				if owner, exists := owners[canon]; exists && owner.peerID != p.ID {
+					return
 				}
 			}
-			if _, _, err := net.ParseCIDR(raw); err == nil && !seenCIDR[raw] {
-				seenCIDR[raw] = true
-				fmt.Fprintf(&uapi, "allowed_ip=%s\n", raw)
-			}
+			seenCIDR[canon] = true
+			fmt.Fprintf(&uapi, "allowed_ip=%s\n", canon)
 		}
 
-		for _, a := range p.AllowedIPs {
+		for _, a := range peerRoutableCIDRs(p) {
 			trimmed := strings.TrimSpace(a)
 			if trimmed == "0.0.0.0/0" || trimmed == "::/0" {
 				continue
 			}
-			addCIDR(trimmed)
+			addCIDR(trimmed, true)
 		}
 		for _, a := range p.Addresses {
-			addCIDR(a)
+			addCIDR(a, true)
 		}
-		if activeExitID != 0 && p.ID == activeExitID {
-			addCIDR("0.0.0.0/0")
-			addCIDR("::/0")
+		if activeExitID != 0 && p.ID == activeExitID && peerIsExitNode(p) {
+			addCIDR("0.0.0.0/0", false)
+			addCIDR("::/0", false)
 		}
 		peerCount++
 	}
 
-	if err := dp.wgDev.IpcSet(uapi.String()); err != nil {
+	uapiStr := uapi.String()
+	if uapiStr == dp.lastUAPI {
+		return nil
+	}
+	if err := dp.wgDev.IpcSet(uapiStr); err != nil {
 		logf("[Tailscale/WG] IpcSet failed: %v", err)
 		return err
 	}
+	dp.lastUAPI = uapiStr
 	logf("[Tailscale/WG] Synced %d peers into WireGuard engine (exitNode=%d)", peerCount, activeExitID)
 	return nil
 }

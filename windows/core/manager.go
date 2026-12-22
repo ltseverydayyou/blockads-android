@@ -1,7 +1,6 @@
 package blockadswin
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -26,6 +25,7 @@ type Manager struct {
 	appRules                                                                           []AppRule
 	systemMode                                                                         bool
 	healthQueries                                                                      atomic.Int64
+	persistMu                                                                          sync.Mutex
 	lifecycleMu                                                                        sync.Mutex
 	filterMu                                                                           sync.Mutex
 	startError                                                                         string
@@ -172,41 +172,33 @@ func (m *Manager) filtersNeedSync() bool {
 	return false
 }
 
-func (m *Manager) loadJSON(path string, dst any) {
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, dst)
-	}
-}
-func writeJSON(path string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err = os.WriteFile(tmp, b, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
 func (m *Manager) saveSettings() error {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
 	m.mu.RLock()
 	v := m.settings
 	m.mu.RUnlock()
-	return writeJSON(m.settingsPath, v)
+	return writeStateJSON(m.settingsPath, v)
 }
 func (m *Manager) saveFilters() error {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
 	m.mu.RLock()
 	v := append([]FilterList(nil), m.filters...)
 	m.mu.RUnlock()
-	return writeJSON(m.filtersPath, v)
+	return writeStateJSON(m.filtersPath, v)
 }
 func (m *Manager) saveRules() error {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
 	m.mu.RLock()
 	v := append([]Rule(nil), m.rules...)
 	m.mu.RUnlock()
-	return writeJSON(m.rulesPath, v)
+	return writeStateJSON(m.rulesPath, v)
 }
 func (m *Manager) saveLogs() error {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
 	m.mu.RLock()
 	v := append([]LogEntry(nil), m.logs...)
 	m.mu.RUnlock()

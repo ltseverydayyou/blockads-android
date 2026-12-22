@@ -28,6 +28,14 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun preservesMultilineReleaseNotesForTheHomeBanner() {
+        val notes = "- New home layout\n- Updated DNS filters"
+        val update = UpdateChecker.findUpdate(listOf(release("90.20.0").copy(body = notes)))
+        assertEquals(notes, update?.changelog)
+        assertEquals("", UpdateChecker.findUpdate(listOf(release("90.20.0").copy(body = null)))?.changelog)
+    }
+
+    @Test
     fun ignoresDraftsAndPrereleases() {
         assertNull(UpdateChecker.findUpdate(listOf(release("90.0.1", artifact = null), release("90.0.2", draft = true), release("90.0.3", prerelease = true))))
     }

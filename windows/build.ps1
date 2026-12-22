@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-$env:GOTOOLCHAIN = "go1.26.1"
+$env:GOTOOLCHAIN = "go1.26.11"
 
 $repo = Split-Path -Parent $PSScriptRoot
 $core = Join-Path $PSScriptRoot "core"
@@ -42,6 +42,16 @@ $appDir = Join-Path $desktop "build\compose\binaries\main\app\BlockAds"
 if (-not (Test-Path -LiteralPath $appDir)) { throw "Compose portable app image was not produced" }
 $portableOut = Join-Path $dist "BlockAds-Windows-Portable-v$version.zip"
 Compress-Archive -Path (Join-Path $appDir "*") -DestinationPath $portableOut -CompressionLevel Optimal -Force
+
+# Generate both public integrity sidecars directly from the final bytes.
+foreach ($artifact in @($setupOut, $portableOut)) {
+    $file = Get-Item -LiteralPath $artifact
+    $digest = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText($file.FullName + ".sha256", "$digest  $($file.Name)" + [Environment]::NewLine, $utf8)
+    $info = [ordered]@{ schema = 1; name = $file.Name; digest = "sha256:$digest"; size = $file.Length }
+    [IO.File]::WriteAllText($file.FullName + ".json", ($info | ConvertTo-Json) + [Environment]::NewLine, $utf8)
+}
 
 Write-Host "Built:"
 Get-Item $setupOut, $portableOut | Select-Object Name, Length, LastWriteTime
