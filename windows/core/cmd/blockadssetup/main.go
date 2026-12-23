@@ -70,8 +70,10 @@ func setup(args []string) (code int, err error) {
 			return 1, err
 		}
 	}
-	// A same-version maintenance run is handled by Windows Installer itself.
-	// A major upgrade or abandoned image is quarantined before MSI starts.
+	// Equal-version builds use a new MSI ProductCode and the same UpgradeCode.
+	// MSI replaces that registered package transactionally; leave the old image
+	// in place for Windows Installer to roll back on failure. Older major
+	// upgrades and unregistered partial images still use the staging backup.
 	var b backup
 	if len(products) == 0 || compare(products[0].version, version) < 0 {
 		b, err = stage(dir)
@@ -92,11 +94,30 @@ func setup(args []string) (code int, err error) {
 		return 1, err
 	}
 	defer os.RemoveAll(temp)
-	inner := filepath.Join(temp, "BlockAdsInstaller.exe")
+	inner := filepath.Join(temp, "BlockAdsInstaller.msi")
 	if err = os.WriteFile(inner, payload, 0600); err != nil {
 		return 1, err
 	}
-	command := exec.Command(inner, args...)
+	// Run MSI directly, not the nested EXE bootstrapper. A visible wizard (or
+	// explicitly requested quiet/passive mode) reports the actual MSI result.
+	// Keep the install log outside the temporary payload directory.
+	var msiArgs = []string{"/i", inner, "/L*v", filepath.Join(data, "setup-msi.log"), "/norestart"}
+	for _, arg := range args {
+		switch strings.ToLower(arg) {
+		case "/quiet", "/qn":
+			msiArgs = append(msiArgs, "/qn")
+		case "/passive":
+			msiArgs = append(msiArgs, "/passive")
+		}
+	}
+	if len(products) == 1 {
+		msiArgs = append(msiArgs, "INSTALLDIR="+dir)
+	}
+	systemDir, systemErr := windows.GetSystemDirectory()
+	if systemErr != nil {
+		return 1, systemErr
+	}
+	command := exec.Command(filepath.Join(systemDir, "msiexec.exe"), msiArgs...)
 	command.Dir = temp
 	err = command.Run()
 	if err != nil {
@@ -119,6 +140,7 @@ func setup(args []string) (code int, err error) {
 	for _, p := range products {
 		if compare(p.version, version) == 0 && completeImage(p.dir, version) {
 			success = true
+			_ = os.Remove(filepath.Join(data, "setup-error.log"))
 			if b.saved != "" {
 				cleanupStandardBackup(b.saved)
 			}

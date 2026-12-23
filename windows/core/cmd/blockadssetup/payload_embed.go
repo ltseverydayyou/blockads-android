@@ -4,5 +4,5 @@ package main
 
 import _ "embed"
 
-//go:embed payload.exe
+//go:embed payload.msi
 var payload []byte

@@ -3,3 +3,4 @@ desktop/build/
 desktop/src/main/resources/backend/BlockAdsCore.exe
 dist/*
 core/cmd/blockadssetup/payload.exe
+core/cmd/blockadssetup/payload.msi
