@@ -271,6 +271,12 @@ func (p *ExplicitProxy) connect(w http.ResponseWriter, r *http.Request, bypass b
 		}
 		counter := &countReader{ReadCloser: resp.Body, count: &p.received}
 		resp.Body = counter
+		// The intercepted client negotiated HTTP/1.1. The upstream
+		// transport may negotiate HTTP/2, but Response.Write serializes
+		// HTTP/1.x text, not HTTP/2 frames. Convert the downstream version
+		// before writing, preserving HTTP/2 performance upstream.
+		resp.Proto = "HTTP/1.1"
+		resp.ProtoMajor, resp.ProtoMinor = 1, 1
 		err = resp.Write(secured)
 		_ = resp.Body.Close()
 		_ = req.Body.Close()

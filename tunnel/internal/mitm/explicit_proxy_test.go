@@ -207,3 +207,51 @@ func TestExplicitProxyWhitelistAndDiagnosticsStayLocal(t *testing.T) {
 		t.Fatalf("beacon was not local: %d", status)
 	}
 }
+
+func TestExplicitProxyTranslatesHTTP2UpstreamToHTTP1(t *testing.T) {
+	upstreamCA, err := NewCertManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 {
+			t.Errorf("expected HTTP/2 upstream, got %s", r.Proto)
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<html><head></head><body>normal page</body></html>")
+	}))
+	upstream.EnableHTTP2 = true
+	upstream.TLS = upstreamCA.GetDynamicTLSConfigForHost("site.test")
+	upstream.TLS.NextProtos = []string{"h2", "http/1.1"}
+	upstream.StartTLS()
+	t.Cleanup(upstream.Close)
+	ca, err := NewCertManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := NewExplicitProxy(ca, NewMitmFilter(), webTestBlocker{}, true, nil)
+	upstreamRoots := x509.NewCertPool()
+	upstreamRoots.AppendCertsFromPEM([]byte(upstreamCA.GetCACertPEM()))
+	proxy.transport.TLSClientConfig = &tls.Config{RootCAs: upstreamRoots}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(ca.GetCACertPEM()))
+	client := proxyClient(t, proxy, roots)
+	_, port, _ := net.SplitHostPort(upstream.Listener.Addr().String())
+	for i := 0; i < 2; i++ {
+		resp, err := client.Get("https://site.test:" + port + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.ProtoMajor != 1 || resp.ProtoMinor != 1 {
+			t.Errorf("expected textual HTTP/1.1 downstream, got %s", resp.Proto)
+		}
+		if resp.StatusCode != 200 || !strings.Contains(string(body), "normal page") || !strings.Contains(string(body), "local.pwhs.app/cosmetic.css") {
+			t.Errorf("content/injection lost: %d %s", resp.StatusCode, body)
+		}
+	}
+}
