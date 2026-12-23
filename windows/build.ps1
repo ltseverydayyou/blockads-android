@@ -65,6 +65,13 @@ try {
     if (-not (Test-Path -LiteralPath $installer)) { throw "MSI payload not produced" }
     $msiApi = New-Object -ComObject WindowsInstaller.Installer
     $db = $msiApi.OpenDatabase($installer, 0)
+    $productView = $db.OpenView("SELECT Value FROM Property WHERE Property='ProductCode'")
+    $productView.Execute()
+    $productRow = $productView.Fetch()
+    if ($null -eq $productRow) { throw "MSI product identity missing" }
+    $payloadProductCode = $productRow.StringData(1)
+    $productView.Close()
+    if ($payloadProductCode -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw "Invalid MSI product identity" }
     $upgradeView = $db.OpenView("SELECT Attributes FROM Upgrade WHERE ActionProperty='JP_UPGRADABLE_FOUND'")
     $upgradeView.Execute()
     $up = $upgradeView.Fetch()
@@ -88,7 +95,7 @@ try {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($msiApi)
     Copy-Item -LiteralPath $installer -Destination $payload -Force
-    & $go -C $core build -tags installer_payload -trimpath -ldflags "-H=windowsgui -X main.version=$version" -o $setupOut .\cmd\blockadssetup
+    & $go -C $core build -tags installer_payload -trimpath -ldflags "-H=windowsgui -X main.version=$version -X main.payloadProductCode=$payloadProductCode" -o $setupOut .\cmd\blockadssetup
     if ($LASTEXITCODE -ne 0) { throw "Setup bootstrap build failed" }
 } finally {
     Remove-Item -LiteralPath $payload -Force -ErrorAction SilentlyContinue

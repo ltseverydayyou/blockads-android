@@ -13,6 +13,7 @@ import (
 )
 
 var version = "dev"
+var payloadProductCode = ""
 
 func setup(args []string) (code int, err error) {
 	quiet := false
@@ -57,8 +58,13 @@ func setup(args []string) (code int, err error) {
 	if err != nil {
 		return 1, err
 	}
-	if !quiet && (change || d || c) {
-		if dialog("Setup will close BlockAds, preserve your settings and replace the old application files. Continue?", 0x21) != 1 {
+	repair := isExactPackage(products, payloadProductCode)
+	if !quiet && (change || d || c || repair) {
+		message := "Setup will close BlockAds, preserve your settings and replace the old application files. Continue?"
+		if repair {
+			message = "This exact BlockAds build is already installed. Setup will repair its application files and preserve your settings. Continue?"
+		}
+		if dialog(message, 0x21) != 1 {
 			return 1602, nil
 		}
 	}
@@ -74,8 +80,10 @@ func setup(args []string) (code int, err error) {
 	// MSI replaces that registered package transactionally; leave the old image
 	// in place for Windows Installer to roll back on failure. Older major
 	// upgrades and unregistered partial images still use the staging backup.
+	// Exact-package repair also stages the old image: the MSI Java runtime
+	// cannot reliably be copied over the existing files (2349/1304).
 	var b backup
-	if len(products) == 0 || compare(products[0].version, version) < 0 {
+	if repair || len(products) == 0 || compare(products[0].version, version) < 0 {
 		b, err = stage(dir)
 		if err != nil {
 			return 1, err
@@ -112,6 +120,16 @@ func setup(args []string) (code int, err error) {
 	}
 	if len(products) == 1 {
 		msiArgs = append(msiArgs, "INSTALLDIR="+dir)
+	}
+	if repair {
+		// Bypass the maintenance wizard's overlapping-file Repair action.
+		// Reinstall all files into the now-empty application location, with
+		// rollback to the staged original if MSI fails. Do not recache a
+		// changed package or weaken Windows Installer's repair security.
+		msiArgs = append(msiArgs, "REINSTALL=ALL", "REINSTALLMODE=amus")
+		if !quiet {
+			msiArgs = append(msiArgs, "/passive")
+		}
 	}
 	systemDir, systemErr := windows.GetSystemDirectory()
 	if systemErr != nil {

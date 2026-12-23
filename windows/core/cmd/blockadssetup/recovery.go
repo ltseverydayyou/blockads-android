@@ -32,6 +32,13 @@ func compare(a, b string) int {
 	}
 	return 0
 }
+
+// Only an exact MSI product identity is maintenance. Equal visible versions
+// with different product codes must continue through the major upgrade path.
+func isExactPackage(products []product, code string) bool {
+	return len(products) == 1 && code != "" && strings.EqualFold(products[0].code, code)
+}
+
 func target(base string, products []product) (string, error) {
 	dir := filepath.Join(base, "BlockAds")
 	if len(products) > 1 {

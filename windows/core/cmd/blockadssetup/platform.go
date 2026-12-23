@@ -25,7 +25,7 @@ var enumRelated = msi.NewProc("MsiEnumRelatedProductsW")
 var productInfo = msi.NewProc("MsiGetProductInfoW")
 var messageBox = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
 
-type product struct{ version, dir string }
+type product struct{ version, dir, code string }
 
 func wide(s string) *uint16 { return windows.StringToUTF16Ptr(s) }
 func property(code *uint16, name string) (string, error) {
@@ -56,7 +56,7 @@ func installed() ([]product, error) {
 		if e != nil {
 			return nil, e
 		}
-		products = append(products, product{v, d})
+		products = append(products, product{version: v, dir: d, code: windows.UTF16ToString(code[:])})
 	}
 }
 func dialog(message string, flags uintptr) uintptr {

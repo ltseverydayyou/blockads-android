@@ -117,3 +117,15 @@ func TestWindowsVersionUpgrade(t *testing.T) {
 		t.Fatal("downgrade allowed")
 	}
 }
+
+func TestExactPackageRepairDetection(t *testing.T) {
+	installed := []product{{version: "2.1.3", code: "{AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}"}}
+	if !isExactPackage(installed, "{aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}") {
+		t.Fatal("identical package not detected for repair")
+	}
+	if isExactPackage(installed, "{BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB}") ||
+		isExactPackage(installed, "") || isExactPackage(nil, installed[0].code) ||
+		isExactPackage(append(installed, installed[0]), installed[0].code) {
+		t.Fatal("unrelated or ambiguous package treated as repair")
+	}
+}
